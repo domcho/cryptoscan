@@ -8,6 +8,7 @@ on form posts, for one), so every form is also exercised here. Needs
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -126,3 +127,33 @@ def test_every_form_works_in_a_browser(app: App, page: object, tmp_path: Path) -
     click("text=Stop CryptoScan")
     click("button.danger")
     assert "has stopped" in str(page.inner_text("body"))  # type: ignore[attr-defined]
+
+
+def test_folder_button_pressed_twice_opens_one_dialog(
+    app: App, page: object, tmp_path: Path
+) -> None:
+    opened = threading.Event()
+    close = threading.Event()
+    calls: list[int] = []
+
+    def slow_dialog() -> Path | None:
+        calls.append(1)
+        opened.set()
+        close.wait(20)
+        return tmp_path
+
+    app.pick = slow_dialog
+    page.goto(app.url)  # type: ignore[attr-defined]
+    page.click("nav >> text=Scan")  # type: ignore[attr-defined]
+    box = page.locator('form[action="/scan/pick"] button').bounding_box()  # type: ignore[attr-defined]
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    # Real mouse presses: the page cannot be read while the dialog holds its answer
+    # back, so the button's "Opening the folder window ..." state is not asserted here.
+    page.mouse.click(x, y)  # type: ignore[attr-defined]
+    assert opened.wait(20)
+    time.sleep(0.3)
+    page.mouse.click(x, y)  # type: ignore[attr-defined]
+    time.sleep(0.3)
+    close.set()
+    page.wait_for_selector("text=Add another folder")  # type: ignore[attr-defined]
+    assert calls == [1] and tmp_path.name in str(page.inner_text("main"))  # type: ignore[attr-defined]

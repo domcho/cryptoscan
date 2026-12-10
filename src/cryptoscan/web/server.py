@@ -104,6 +104,7 @@ class App:
         self.pending: list[str] = []  # folders chosen for the next code scan
         self.removed = False  # the user deleted all data: leave nothing behind on the way out
         self._pending_lock = threading.Lock()
+        self.picking = threading.Lock()  # held while the folder dialog is open
 
     def add_pending(self, paths: list[Path]) -> None:
         """Queue folders for the next code scan. Each must exist on this computer."""
@@ -584,10 +585,17 @@ class Handler(BaseHTTPRequestHandler):
             raise Redirect(f"/jobs/{app.jobs.start_code(paths).id}")
 
         if path == "/scan/pick":
+            if not app.picking.acquire(blocking=False):
+                # A dialog is already open (the button was pressed twice): wait for
+                # that one instead of opening a second behind it.
+                with app.picking:
+                    raise Redirect("/scan")
             try:
                 picked = app.pick()
             except PickerUnavailable:
                 raise Redirect("/browse") from None  # no native dialog here: browse in the page
+            finally:
+                app.picking.release()
             if picked is not None:
                 app.add_pending([picked])
             raise Redirect("/scan")

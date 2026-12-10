@@ -7,6 +7,10 @@ thread), which prints the chosen path and exits.
 
 The packaged app has no separate Python to start: there the child is the app
 itself, started with ``PICK_FLAG`` (see ``packaging/app.py``).
+
+On a Mac the dialog is the system's own, shown through ``osascript``. Tk's
+dialog there is attached to its hidden window and opens partly off the screen,
+where it can be neither moved nor closed.
 """
 
 from __future__ import annotations
@@ -20,6 +24,14 @@ TIMEOUT = 600  # seconds a dialog may stay open
 PICK_FLAG = "--pick-folder"
 
 _DIALOG = "from cryptoscan.web.picker import run_dialog; run_dialog()"
+
+# Prints the chosen folder, or nothing if the dialog was cancelled (error -128).
+_MAC_DIALOG = """try
+    activate
+    POSIX path of (choose folder with prompt "CryptoScan - choose a folder to scan")
+on error number -128
+    return ""
+end try"""
 
 
 def run_dialog() -> None:
@@ -44,6 +56,8 @@ def emit(text: str) -> None:
 
 
 def _command() -> list[str]:
+    if sys.platform == "darwin":
+        return ["/usr/bin/osascript", "-e", _MAC_DIALOG]
     if getattr(sys, "frozen", False):
         return [sys.executable, PICK_FLAG]
     return [sys.executable, "-I", "-c", _DIALOG]

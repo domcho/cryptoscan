@@ -1,28 +1,39 @@
 # CryptoScan
 
-CryptoScan finds cryptography that is weak today or that a quantum computer
-will break, so that you can plan its replacement. It is a small utility for small networks and a handful
-of code bases: it runs on your own computer and needs no server.
+CryptoScan finds weak cryptography in your network services and your code, so
+that you can plan its replacement. It is a small utility for small networks
+and a handful of code bases: it runs on your own computer and needs no server.
+
+What counts as weak keeps changing. Algorithms fall to new attacks, advisories
+raise the smallest acceptable key size or retire a curve, and a quantum
+computer will break most of the public-key cryptography in use. CryptoScan
+rates everything it finds against both kinds of threat:
+
+- **Today's attacks:** broken and weak algorithms, modes and protocol versions
+  (MD5, SHA-1, RC4, CBC, TLS 1.0), short keys, and whatever current advisories
+  flag. The defaults follow the advice published up to December 2026,
+  including the advisories that followed AI-assisted discoveries in
+  cryptography. When the advice moves again, you change the ratings on the
+  Settings page; no new version is needed.
+- **Quantum attacks:** RSA, Diffie-Hellman and elliptic curves, which a
+  quantum computer will break, and whether a post-quantum replacement is in
+  place.
+
+What it looks at:
 
 - **Network:** scans SSH, TLS and mail (STARTTLS) services, lists **every**
-  algorithm each one accepts, and marks which are vulnerable. Give it hosts
-  or a small network such as `192.168.1.0/24`.
+  algorithm each one accepts, and marks which are weak or vulnerable. Give it
+  hosts or a small network such as `192.168.1.0/24`.
 - **Code:** reads source trees, server configuration, container files,
-  certificates and keys, and shows the file and line where vulnerable
-  cryptography is used.
+  certificates and keys, and shows the file and line where weak cryptography
+  is used.
 - **Tracking:** keeps findings with status, owner, due date and history, in a
   local web interface or from the command line.
 
 Most TLS and SSH checkers report what one handshake negotiated. That hides the
-real exposure: a server that offers a post-quantum key exchange to modern
-clients may still accept a classical one from everyone else. CryptoScan enumerates
-the full set and tells you which of three positions an endpoint is in:
-
-| Verdict | Meaning |
-|---|---|
-| `classical_only` | No post-quantum key exchange is offered. All traffic can be recorded now and decrypted later. |
-| `pq_optional` | Post-quantum key exchange is offered, but classical is still accepted. Older clients, and anyone forcing a downgrade, get vulnerable crypto. |
-| `pq_enforced` | Only post-quantum or hybrid key exchange is accepted. |
+real exposure: a server that offers its strongest option to modern clients may
+still accept a weak one from everyone else. CryptoScan lists everything a
+server accepts, not only what it prefers.
 
 > **Status: alpha.** Everything described here works and is tested, the
 > network probes against servers with known configurations. It has not yet
@@ -195,8 +206,9 @@ or add a comment containing `cryptoscan:ignore` to the line.
 
 ## Keep the ratings current
 
-What counts as safe changes as research and official advice move on. The
-judgements that follow advice are not built into the program: which elliptic
+What counts as safe changes as research and official advice move on, sometimes
+within days: a new attack, an advisory, an announcement by a browser vendor.
+The judgements that follow advice are not built into the program: which elliptic
 curves are acceptable, the smallest acceptable RSA or DH size, the rating of
 any single algorithm, and the text of the recommendations.
 
@@ -246,21 +258,37 @@ it accordingly.
 For each endpoint, every accepted algorithm with its role, where it was seen,
 and two independent ratings:
 
-- **Quantum**: `vulnerable` (broken by Shor's algorithm: RSA, DH, ECDH, ECDSA,
-  EdDSA), `hybrid` or `pqc` (safe), `safe` (symmetric with adequate margin),
-  `reduced` (128-bit symmetric: margin reduced by Grover's algorithm, still
-  accepted by NIST).
-- **Classical**: `ok`, `weak` or `broken` against today's attacks (SHA-1, CBC,
-  RC4, short keys). Not the focus, but reported when seen.
+- **Today's attacks** (the `Classical` column on the command line): `ok`,
+  `weak` or `broken`. Covers broken hashes and ciphers (MD5, SHA-1, RC4, CBC),
+  old protocol versions, and the keys and curves that current advisories call
+  too small. By default that means RSA and DH below 3072 bits and every
+  elliptic curve except P-384 and P-521; see
+  [Keep the ratings current](#keep-the-ratings-current).
+- **Quantum attacks** (the `Quantum` column): `vulnerable` (broken by Shor's
+  algorithm: RSA, DH, ECDH, ECDSA, EdDSA), `hybrid` or `pqc` (safe), `safe`
+  (symmetric with adequate margin), `reduced` (128-bit symmetric: margin
+  reduced by Grover's algorithm, still accepted by NIST).
 
 Severity follows the role, because urgency does:
 
 | Severity | When |
 |---|---|
-| High | Vulnerable **key exchange**. Traffic recorded today can be decrypted once a quantum computer exists. Also anything classically broken. |
-| Medium | Vulnerable **authentication** (certificates, host keys, handshake signatures). Only exploitable once a quantum computer exists. Also public-key use in code whose purpose is not known. |
-| Low | Classically weak, or not in the catalogue and needing review. |
+| High | Anything broken by today's attacks. Also quantum-vulnerable **key exchange**: traffic recorded today can be decrypted once a quantum computer exists. |
+| Medium | Quantum-vulnerable **authentication** (certificates, host keys, handshake signatures). Only exploitable once a quantum computer exists. Also public-key use in code whose purpose is not known. |
+| Low | Weak against today's attacks, or not in the catalogue and needing review. |
 | Info | Reduced symmetric margin. |
+
+### Quantum readiness
+
+Each endpoint also gets one verdict on its key exchange, the part of the
+quantum threat that matters already (traffic recorded now can be decrypted
+later):
+
+| Verdict | Meaning |
+|---|---|
+| `classical_only` | No post-quantum key exchange is offered. All traffic can be recorded now and decrypted later. |
+| `pq_optional` | Post-quantum key exchange is offered, but classical is still accepted. Older clients, and anyone forcing a downgrade, get vulnerable crypto. |
+| `pq_enforced` | Only post-quantum or hybrid key exchange is accepted. |
 
 The JSON report carries the same data, plus certificate details and a stable
 `key` per finding for tracking across scans.

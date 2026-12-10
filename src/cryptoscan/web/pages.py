@@ -191,7 +191,9 @@ def layout(
     # A page with a script updates itself; the timed reload is only for browsers without it.
     meta = f'<meta http-equiv="refresh" content="{int(refresh)}">' if refresh else ""
     if script:
-        meta = f'<noscript>{meta}</noscript><script src="{e(script)}" defer></script>'
+        meta = (f"<noscript>{meta}</noscript>" if meta else "") + (
+            f'<script src="{e(script)}" defer></script>'
+        )
     return (
         "<!doctype html><html lang=en><head><meta charset=utf-8>"
         '<meta name=viewport content="width=device-width, initial-scale=1">'
@@ -973,7 +975,8 @@ def scan_page(
         '<div class="card"><h2>Code</h2>'
         "<p class=muted>A repository, a server configuration folder, or a container "
         "build folder on this computer. Files are only read; nothing is run.</p>"
-        f'<form method=post action="/scan/pick">{_csrf(csrf)}'
+        '<form method=post action="/scan/pick" data-wait="Opening the folder window ...">'
+        f"{_csrf(csrf)}"
         f"<button{' class=quiet' if pending else ''}>"
         f"{add}</button></form>"
         '<p class="muted small">Opens the usual folder window. If you do not see it, look '
@@ -1007,7 +1010,7 @@ def scan_page(
         ]
         recent = "<h2>Recent scans</h2>" + table(["", "Type", "What", "State", "Started"], rows)
     body = f"<h1>Scan</h1>{notice}<div class=cards>{network}{code}</div>{recent}"
-    return layout("Scan", body, active="scan", db=db)
+    return layout("Scan", body, active="scan", db=db, script="/static/job.js")
 
 
 def _tally(found: dict[str, int]) -> str:

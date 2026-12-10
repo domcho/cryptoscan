@@ -1,3 +1,24 @@
+// A button that opens something slow (the folder window) says so while it
+// waits, and cannot be pressed a second time.
+(function () {
+  "use strict";
+  Array.prototype.forEach.call(document.querySelectorAll("form[data-wait]"), function (form) {
+    var button = form.querySelector("button");
+    var label = button.textContent;
+    form.addEventListener("submit", function () {
+      // After the form has been sent: a disabled button would not send it.
+      window.setTimeout(function () {
+        button.textContent = form.getAttribute("data-wait");
+        button.disabled = true;
+      }, 0);
+    });
+    // Coming back to the page with the Back button shows it as it was left.
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) { button.textContent = label; button.disabled = false; }
+    });
+  });
+})();
+
 // Keeps the page of a running scan up to date without reloading it.
 // It only reads /jobs/<id>.json and writes text into the page (never HTML).
 (function () {

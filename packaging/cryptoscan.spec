@@ -13,10 +13,14 @@ from PyInstaller.utils.hooks import collect_data_files
 
 import cryptoscan
 
+excludes = ["pytest", "mypy", "ruff", "playwright", "pip", "setuptools"]
+if sys.platform == "darwin":
+    excludes.append("tkinter")  # the Mac folder dialog is the system's own, not Tk's
+
 analysis = Analysis(
     ["app.py"],
     datas=collect_data_files("cryptoscan"),  # catalogue, policy, rules, style sheet, fonts
-    excludes=["pytest", "mypy", "ruff", "playwright", "pip", "setuptools"],
+    excludes=excludes,
 )
 archive = PYZ(analysis.pure)
 program = EXE(

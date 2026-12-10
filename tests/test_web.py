@@ -337,6 +337,9 @@ def test_native_folder_dialog(web: Client, tmp_path: Path) -> None:
     assert status == 303 and headers["location"] == "/scan"
     scan = web.get("/scan")[2]
     assert "picked repo" in scan and "Add another folder" in scan and "Scan 1 folder<" in scan
+    # the button says it is waiting, and cannot be pressed twice (static/job.js)
+    assert 'data-wait="Opening the folder window ..."' in scan
+    assert '<script src="/static/job.js" defer>' in scan
 
     assert web.post("/scan/pick", {})[0] == 303  # cancelled: nothing added
     assert "Scan 1 folder<" in web.get("/scan")[2]
@@ -347,6 +350,36 @@ def test_native_folder_dialog(web: Client, tmp_path: Path) -> None:
     web.app.pick = unavailable
     status, headers, _ = web.post("/scan/pick", {})
     assert status == 303 and headers["location"] == "/browse"
+
+
+def test_a_second_press_does_not_open_a_second_dialog(web: Client, tmp_path: Path) -> None:
+    import threading
+
+    opened = threading.Event()
+    close = threading.Event()
+    calls: list[int] = []
+
+    def slow_dialog() -> Path | None:
+        calls.append(1)
+        opened.set()
+        close.wait(10)
+        return tmp_path
+
+    web.app.pick = slow_dialog
+    results: list[int] = []
+    presses = [
+        threading.Thread(target=lambda: results.append(web.post("/scan/pick", {})[0]))
+        for _ in range(2)
+    ]
+    presses[0].start()
+    assert opened.wait(10)
+    presses[1].start()  # arrives while the dialog is open
+    presses[1].join(0.5)
+    close.set()
+    for press in presses:
+        press.join(10)
+    assert results == [303, 303] and len(calls) == 1
+    assert "Scan 1 folder<" in web.get("/scan")[2]
 
 
 def test_picker_reads_the_dialog_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -367,6 +400,27 @@ def test_picker_reads_the_dialog_result(tmp_path: Path, monkeypatch: pytest.Monk
     fake(b"", code=1)
     with pytest.raises(picker.PickerUnavailable):
         picker.pick_folder()
+
+
+def test_picker_uses_the_system_dialog_on_a_mac(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    from cryptoscan.web import picker
+
+    seen: list[list[str]] = []
+
+    def run(command: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
+        seen.append(command)
+        # osascript prints a folder with a trailing slash and a line end
+        return subprocess.CompletedProcess(command, 0, f"{tmp_path.as_posix()}/\n".encode(), b"")
+
+    monkeypatch.setattr(picker.sys, "platform", "darwin")
+    monkeypatch.setattr(picker.subprocess, "run", run)
+    assert picker.pick_folder() == tmp_path
+    assert seen[0][0] == "/usr/bin/osascript"
+    assert "choose folder" in seen[0][-1]
 
 
 def test_forms_work_with_the_headers_a_browser_sends(web: Client) -> None:

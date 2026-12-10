@@ -11,7 +11,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
 authors = [{ name = "The CryptoScan Authors" }]
-keywords = ["post-quantum", "pqc", "cryptography", "tls", "ssh", "scanner"]
+keywords = ["cryptography", "weak-cryptography", "tls", "ssh", "scanner", "post-quantum", "pqc"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: Console",

@@ -80,6 +80,10 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- On a Mac the folder window is the system's own. The previous one opened
+  partly off the screen and could be neither moved nor closed.
+- The **Choose a folder** button says "Opening the folder window ..." while it
+  waits, and a second press no longer opens a second window.
 - Every form in the web interface was refused as cross-site in real browsers:
   under `Referrer-Policy: no-referrer` a browser sends `Origin: null` on form
   posts. The policy is now `same-origin`.

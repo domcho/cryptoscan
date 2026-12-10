@@ -64,7 +64,7 @@ All notable changes are recorded here. The format follows
   file before the line-by-line pass).
 
 - Downloads that need no installation: a zip for Windows and for Mac (Apple
-  silicon and Intel) with Python included, built and published by a release
+  silicon) with Python included, built and published by a release
   workflow.
 - **Delete all CryptoScan data** on the Settings page removes the findings,
   the settings and the data folder, so that deleting the program afterwards

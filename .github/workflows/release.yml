@@ -19,10 +19,10 @@ jobs:
         include:
           - os: windows-latest
             file: CryptoScan-Windows.zip
+          # Apple silicon only: the cryptography library no longer publishes
+          # builds for Intel Macs.
           - os: macos-latest
-            file: CryptoScan-Mac-Apple-silicon.zip
-          - os: macos-15-intel
-            file: CryptoScan-Mac-Intel.zip
+            file: CryptoScan-Mac.zip
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -36,7 +36,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install . -r packaging/requirements.txt
+      # Never compile cryptography here: a copy built against the runner's
+      # OpenSSL does not load once packaged.
+      - run: pip install . -r packaging/requirements.txt --only-binary cryptography
       - run: pyinstaller --noconfirm packaging/cryptoscan.spec
       - name: Check that the app starts and contains everything it needs
         run: |

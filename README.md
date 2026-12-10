@@ -50,11 +50,10 @@ CryptoScan opens in your browser.
 
 ### Mac
 
-1. Download the zip for your Mac from the
-   [latest release](../../releases/latest):
-   **CryptoScan-Mac-Apple-silicon.zip** for a Mac with an M1 or later chip,
-   **CryptoScan-Mac-Intel.zip** for an older one. (Apple menu, **About This
-   Mac** says which you have.)
+1. Download **CryptoScan-Mac.zip** from the
+   [latest release](../../releases/latest). It needs a Mac with an Apple chip
+   (M1 or later; Apple menu, **About This Mac** says which you have). Older
+   Macs with an Intel chip are not supported.
 2. Double-click the zip. Move the **CryptoScan** app it makes to Applications,
    or leave it where it is.
 3. Double-click **CryptoScan**. The first time, macOS says it could not verify
@@ -81,7 +80,7 @@ Then run `cryptoscan-web`, or `cryptoscan serve` to see the link in the terminal
 
 Each release lists the SHA-256 checksum of its files in `SHA256SUMS.txt`.
 Compare with `certutil -hashfile CryptoScan-Windows.zip SHA256` on Windows or
-`shasum -a 256 CryptoScan-Mac-*.zip` on a Mac.
+`shasum -a 256 CryptoScan-Mac.zip` on a Mac.
 
 ### Remove it
 

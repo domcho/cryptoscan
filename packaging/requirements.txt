@@ -1,0 +1,2 @@
+# The tool that builds the downloadable app. Not needed to run or develop CryptoScan.
+pyinstaller==6.22.3

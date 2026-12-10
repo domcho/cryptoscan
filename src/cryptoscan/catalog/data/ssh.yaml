@@ -1,0 +1,363 @@
+# SSH algorithm catalogue.
+#
+# Each entry has either `name` (exact match) or `pattern` (regular expression,
+# matched against the whole name). Exact names win over patterns; patterns are
+# tried in file order.
+#
+#   pq:        vulnerable | hybrid | pqc | safe | reduced
+#   classical: ok | weak | broken
+#   curve:     for a classical elliptic-curve algorithm, its curve (names in policy.py)
+#   bits:      for RSA and finite-field DH, the key or group size
+# The policy (policy.yaml, changed on the Settings page) rates a curve or size as weak;
+# an entry here says `classical: weak` only for reasons that do not depend on advice.
+#
+# See docs/catalog.md for what each value means and how to add an entry.
+
+# Names that appear in the key exchange list but are protocol signals, not
+# algorithms.
+markers:
+  - ext-info-s
+  - ext-info-c
+  - kex-strict-s-v00@openssh.com
+  - kex-strict-c-v00@openssh.com
+
+key_exchange:
+  - name: mlkem768x25519-sha256
+    pq: hybrid
+    classical: ok
+    family: ML-KEM-768 + X25519
+  - name: mlkem768nistp256-sha256
+    pq: hybrid
+    classical: ok
+    family: ML-KEM-768 + ECDH P-256
+  - name: mlkem1024nistp384-sha384
+    pq: hybrid
+    classical: ok
+    family: ML-KEM-1024 + ECDH P-384
+  - name: sntrup761x25519-sha512
+    pq: hybrid
+    classical: ok
+    family: Streamlined NTRU Prime 761 + X25519
+    note: Not a NIST standard. Considered quantum-resistant; prefer an ML-KEM hybrid where a standard is required.
+  - name: sntrup761x25519-sha512@openssh.com
+    pq: hybrid
+    classical: ok
+    family: Streamlined NTRU Prime 761 + X25519
+    note: Not a NIST standard. Considered quantum-resistant; prefer an ML-KEM hybrid where a standard is required.
+
+  - name: curve25519-sha256
+    pq: vulnerable
+    classical: ok
+    family: X25519
+    curve: x25519
+  - name: curve25519-sha256@libssh.org
+    pq: vulnerable
+    classical: ok
+    family: X25519
+    curve: x25519
+  - name: curve448-sha512
+    pq: vulnerable
+    classical: ok
+    family: X448
+    curve: x448
+  - name: ecdh-sha2-nistp256
+    pq: vulnerable
+    classical: ok
+    family: ECDH P-256
+    curve: p-256
+  - name: ecdh-sha2-nistp384
+    pq: vulnerable
+    classical: ok
+    family: ECDH P-384
+    curve: p-384
+  - name: ecdh-sha2-nistp521
+    pq: vulnerable
+    classical: ok
+    family: ECDH P-521
+    curve: p-521
+  - pattern: 'ecdh-sha2-.+'
+    pq: vulnerable
+    classical: ok
+    family: ECDH
+    curve: other
+
+  - name: diffie-hellman-group1-sha1
+    pq: vulnerable
+    classical: broken
+    family: Finite-field DH, 1024-bit
+    note: 1024-bit group and SHA-1; breakable without a quantum computer.
+  - name: diffie-hellman-group14-sha1
+    pq: vulnerable
+    classical: weak
+    family: Finite-field DH, 2048-bit
+    note: Uses SHA-1.
+  - name: diffie-hellman-group-exchange-sha1
+    pq: vulnerable
+    classical: weak
+    family: Finite-field DH, negotiated group
+    note: Uses SHA-1.
+  - name: diffie-hellman-group-exchange-sha256
+    pq: vulnerable
+    classical: ok
+    family: Finite-field DH, negotiated group
+  - name: diffie-hellman-group14-sha256
+    pq: vulnerable
+    classical: ok
+    family: Finite-field DH, 2048-bit
+    bits: 2048
+  - name: diffie-hellman-group15-sha512
+    pq: vulnerable
+    classical: ok
+    family: Finite-field DH, 3072-bit
+    bits: 3072
+  - name: diffie-hellman-group16-sha512
+    pq: vulnerable
+    classical: ok
+    family: Finite-field DH, 4096-bit
+    bits: 4096
+  - name: diffie-hellman-group17-sha512
+    pq: vulnerable
+    classical: ok
+    family: Finite-field DH, 6144-bit
+    bits: 6144
+  - name: diffie-hellman-group18-sha512
+    pq: vulnerable
+    classical: ok
+    family: Finite-field DH, 8192-bit
+    bits: 8192
+  - pattern: 'diffie-hellman-.+'
+    pq: vulnerable
+    classical: ok
+    family: Finite-field DH
+  - name: rsa1024-sha1
+    pq: vulnerable
+    classical: broken
+    family: RSA key transport, 1024-bit
+  - name: rsa2048-sha256
+    pq: vulnerable
+    classical: ok
+    family: RSA key transport, 2048-bit
+    bits: 2048
+  - pattern: 'gss-.+'
+    pq: vulnerable
+    classical: ok
+    family: GSS-API key exchange (DH or ECDH underneath)
+
+host_key:
+  - pattern: 'ssh-mldsa(44|65|87)-ed(25519|448)(@openssh\.com)?'
+    pq: hybrid
+    classical: ok
+    family: ML-DSA + EdDSA composite
+  - pattern: 'ssh-mldsa-?(44|65|87)(@.+)?'
+    pq: pqc
+    classical: ok
+    family: ML-DSA
+
+  - name: ssh-rsa
+    pq: vulnerable
+    classical: weak
+    family: RSA
+    note: Signature uses SHA-1.
+  - pattern: 'rsa-sha2-(256|512)'
+    pq: vulnerable
+    classical: ok
+    family: RSA
+  - name: ssh-dss
+    pq: vulnerable
+    classical: broken
+    family: DSA, 1024-bit
+  - name: ecdsa-sha2-nistp384
+    pq: vulnerable
+    classical: ok
+    family: ECDSA P-384
+    curve: p-384
+  - name: ecdsa-sha2-nistp521
+    pq: vulnerable
+    classical: ok
+    family: ECDSA P-521
+    curve: p-521
+  - name: ecdsa-sha2-nistp256
+    pq: vulnerable
+    classical: ok
+    family: ECDSA P-256
+    curve: p-256
+  - name: ssh-ed25519
+    pq: vulnerable
+    classical: ok
+    family: Ed25519
+    curve: ed25519
+  - name: ssh-ed448
+    pq: vulnerable
+    classical: ok
+    family: Ed448
+    curve: ed448
+  - pattern: 'sk-ecdsa-sha2-nistp256(@openssh\.com)?'
+    pq: vulnerable
+    classical: ok
+    family: ECDSA (security key)
+    curve: p-256
+  - pattern: 'sk-ssh-ed25519(@openssh\.com)?'
+    pq: vulnerable
+    classical: ok
+    family: Ed25519 (security key)
+    curve: ed25519
+  - pattern: 'ssh-rsa-cert-v0[01]@openssh\.com'
+    pq: vulnerable
+    classical: weak
+    family: RSA (certificate)
+    note: Signature uses SHA-1.
+  - pattern: 'rsa-sha2-(256|512)-cert-v01@openssh\.com'
+    pq: vulnerable
+    classical: ok
+    family: RSA (certificate)
+  - pattern: 'ssh-dss-cert-v0[01]@openssh\.com'
+    pq: vulnerable
+    classical: broken
+    family: DSA (certificate)
+  - name: ecdsa-sha2-nistp384-cert-v01@openssh.com
+    pq: vulnerable
+    classical: ok
+    family: ECDSA P-384 (certificate)
+    curve: p-384
+  - name: ecdsa-sha2-nistp521-cert-v01@openssh.com
+    pq: vulnerable
+    classical: ok
+    family: ECDSA P-521 (certificate)
+    curve: p-521
+  - pattern: '(sk-)?ecdsa-sha2-nistp256-cert-v01@openssh\.com'
+    pq: vulnerable
+    classical: ok
+    family: ECDSA P-256 (certificate)
+    curve: p-256
+  - pattern: '(sk-)?ssh-ed25519-cert-v01@openssh\.com'
+    pq: vulnerable
+    classical: ok
+    family: Ed25519 (certificate)
+    curve: ed25519
+  - pattern: 'x509v3-.+'
+    pq: vulnerable
+    classical: ok
+    family: X.509 host certificate (RSA or ECDSA)
+
+encryption:
+  - name: chacha20-poly1305@openssh.com
+    pq: safe
+    classical: ok
+    family: ChaCha20-Poly1305 (256-bit key)
+  - pattern: 'aes256-(gcm@openssh\.com|ctr)'
+    pq: safe
+    classical: ok
+    family: AES-256
+  - pattern: 'aes192-ctr'
+    pq: safe
+    classical: ok
+    family: AES-192
+  - pattern: 'aes128-(gcm@openssh\.com|ctr)'
+    pq: reduced
+    classical: ok
+    family: AES-128
+  - name: aes256-cbc
+    pq: safe
+    classical: weak
+    family: AES-256 CBC
+    note: CBC mode in SSH has known plaintext-recovery weaknesses.
+  - name: aes192-cbc
+    pq: safe
+    classical: weak
+    family: AES-192 CBC
+    note: CBC mode in SSH has known plaintext-recovery weaknesses.
+  - name: aes128-cbc
+    pq: reduced
+    classical: weak
+    family: AES-128 CBC
+    note: CBC mode in SSH has known plaintext-recovery weaknesses.
+  - name: rijndael-cbc@lysator.liu.se
+    pq: safe
+    classical: weak
+    family: AES-256 CBC
+    note: CBC mode in SSH has known plaintext-recovery weaknesses.
+  - name: 3des-cbc
+    pq: reduced
+    classical: weak
+    family: Triple DES
+    note: 64-bit block cipher.
+  - pattern: 'blowfish-(cbc|ctr)'
+    pq: reduced
+    classical: weak
+    family: Blowfish
+    note: 64-bit block cipher.
+  - pattern: 'cast128-(cbc|ctr)'
+    pq: reduced
+    classical: weak
+    family: CAST-128
+    note: 64-bit block cipher.
+  - pattern: 'arcfour(128|256)?'
+    pq: reduced
+    classical: broken
+    family: RC4
+  - name: none
+    pq: safe
+    classical: broken
+    family: No encryption
+
+integrity:
+  - pattern: 'hmac-sha2-(256|512)(-etm@openssh\.com)?'
+    pq: safe
+    classical: ok
+    family: HMAC-SHA-2
+  - pattern: 'umac-(64|128)(-etm)?@openssh\.com'
+    pq: safe
+    classical: ok
+    family: UMAC
+  - pattern: 'hmac-sha1(-etm@openssh\.com)?'
+    pq: safe
+    classical: weak
+    family: HMAC-SHA-1
+  - pattern: 'hmac-sha1-96(-etm@openssh\.com)?'
+    pq: safe
+    classical: weak
+    family: HMAC-SHA-1 (truncated)
+  - pattern: 'hmac-md5(-96)?(-etm@openssh\.com)?'
+    pq: safe
+    classical: broken
+    family: HMAC-MD5
+  - pattern: 'hmac-ripemd160(-etm)?(@openssh\.com)?'
+    pq: safe
+    classical: weak
+    family: HMAC-RIPEMD-160
+  - name: none
+    pq: safe
+    classical: broken
+    family: No integrity protection
+
+# Ordered key exchange preferences of representative clients. SSH picks the
+# first algorithm in the client's list that the server also supports, so these
+# show what a given client would actually negotiate with the endpoint.
+client_profiles:
+  - id: modern
+    label: OpenSSH 10 client
+    key_exchange:
+      - mlkem768x25519-sha256
+      - sntrup761x25519-sha512
+      - sntrup761x25519-sha512@openssh.com
+      - curve25519-sha256
+      - curve25519-sha256@libssh.org
+      - ecdh-sha2-nistp256
+      - ecdh-sha2-nistp384
+      - ecdh-sha2-nistp521
+      - diffie-hellman-group-exchange-sha256
+      - diffie-hellman-group16-sha512
+      - diffie-hellman-group18-sha512
+      - diffie-hellman-group14-sha256
+  - id: legacy
+    label: OpenSSH 8 client (no post-quantum support)
+    key_exchange:
+      - curve25519-sha256
+      - curve25519-sha256@libssh.org
+      - ecdh-sha2-nistp256
+      - ecdh-sha2-nistp384
+      - ecdh-sha2-nistp521
+      - diffie-hellman-group-exchange-sha256
+      - diffie-hellman-group16-sha512
+      - diffie-hellman-group18-sha512
+      - diffie-hellman-group14-sha256

@@ -1,0 +1,46 @@
+# X.509 catalogue: public key and signature algorithms, by OID.
+#
+#   pq:        vulnerable | hybrid | pqc | safe | reduced
+#   classical: ok | weak | broken
+#   curve:     for a classical elliptic-curve algorithm, its curve (names in policy.py)
+#   bits:      for RSA and finite-field DH, the key or group size
+# The policy (policy.yaml, changed on the Settings page) rates a curve or size as weak;
+# an entry here says `classical: weak` only for reasons that do not depend on advice.
+x-notes:
+  small: &small >-
+    Smallest parameter set. After the lattice results of November 2026, advisories prefer the larger sets where the application allows.
+#
+# The key size of RSA/DSA and the curve of EC keys are read from the certificate
+# (probes/tls/certs.py) and rated by the policy.
+
+public_keys:
+  - { oid: 1.2.840.113549.1.1.1, name: RSA, pq: vulnerable, classical: ok, family: RSA }
+  - { oid: 1.2.840.113549.1.1.10, name: RSASSA-PSS, pq: vulnerable, classical: ok, family: RSA }
+  - { oid: 1.2.840.10045.2.1, name: EC, pq: vulnerable, classical: ok, family: ECDSA }
+  - { oid: 1.3.101.112, name: Ed25519, pq: vulnerable, classical: ok, family: Ed25519, curve: ed25519 }
+  - { oid: 1.3.101.113, name: Ed448, pq: vulnerable, classical: ok, family: Ed448, curve: ed448 }
+  - { oid: 1.2.840.10040.4.1, name: DSA, pq: vulnerable, classical: weak, family: DSA }
+  - { oid: 2.16.840.1.101.3.4.3.17, name: ML-DSA-44, pq: pqc, classical: ok, family: ML-DSA, note: *small }
+  - { oid: 2.16.840.1.101.3.4.3.18, name: ML-DSA-65, pq: pqc, classical: ok, family: ML-DSA }
+  - { oid: 2.16.840.1.101.3.4.3.19, name: ML-DSA-87, pq: pqc, classical: ok, family: ML-DSA }
+  - { oid_prefix: 2.16.840.1.101.3.4.3., oid_range: [20, 31], name: SLH-DSA, pq: pqc, classical: ok, family: SLH-DSA }
+
+signatures:
+  - { oid: 1.2.840.113549.1.1.4, name: md5WithRSAEncryption, pq: vulnerable, classical: broken, family: RSA with MD5 }
+  - { oid: 1.2.840.113549.1.1.5, name: sha1WithRSAEncryption, pq: vulnerable, classical: weak, family: RSA with SHA-1 }
+  - { oid: 1.2.840.113549.1.1.11, name: sha256WithRSAEncryption, pq: vulnerable, classical: ok, family: RSA with SHA-256 }
+  - { oid: 1.2.840.113549.1.1.12, name: sha384WithRSAEncryption, pq: vulnerable, classical: ok, family: RSA with SHA-384 }
+  - { oid: 1.2.840.113549.1.1.13, name: sha512WithRSAEncryption, pq: vulnerable, classical: ok, family: RSA with SHA-512 }
+  - { oid: 1.2.840.113549.1.1.10, name: RSASSA-PSS, pq: vulnerable, classical: ok, family: RSA-PSS }
+  - { oid: 1.2.840.10045.4.1, name: ecdsa-with-SHA1, pq: vulnerable, classical: weak, family: ECDSA with SHA-1 }
+  - { oid: 1.2.840.10045.4.3.2, name: ecdsa-with-SHA256, pq: vulnerable, classical: ok, family: ECDSA with SHA-256 }
+  - { oid: 1.2.840.10045.4.3.3, name: ecdsa-with-SHA384, pq: vulnerable, classical: ok, family: ECDSA with SHA-384 }
+  - { oid: 1.2.840.10045.4.3.4, name: ecdsa-with-SHA512, pq: vulnerable, classical: ok, family: ECDSA with SHA-512 }
+  - { oid: 1.3.101.112, name: Ed25519, pq: vulnerable, classical: ok, family: Ed25519, curve: ed25519 }
+  - { oid: 1.3.101.113, name: Ed448, pq: vulnerable, classical: ok, family: Ed448, curve: ed448 }
+  - { oid: 1.2.840.10040.4.3, name: dsa-with-SHA1, pq: vulnerable, classical: broken, family: DSA with SHA-1 }
+  - { oid: 2.16.840.1.101.3.4.3.2, name: dsa-with-SHA256, pq: vulnerable, classical: weak, family: DSA with SHA-256 }
+  - { oid: 2.16.840.1.101.3.4.3.17, name: ML-DSA-44, pq: pqc, classical: ok, family: ML-DSA, note: *small }
+  - { oid: 2.16.840.1.101.3.4.3.18, name: ML-DSA-65, pq: pqc, classical: ok, family: ML-DSA }
+  - { oid: 2.16.840.1.101.3.4.3.19, name: ML-DSA-87, pq: pqc, classical: ok, family: ML-DSA }
+  - { oid_prefix: 2.16.840.1.101.3.4.3., oid_range: [20, 31], name: SLH-DSA, pq: pqc, classical: ok, family: SLH-DSA }

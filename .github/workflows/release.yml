@@ -1,0 +1,81 @@
+name: Release
+
+# Builds the downloadable apps for Windows and Mac. Pushing a tag such as v0.1.0
+# also publishes them as a release. "Run workflow" builds them without publishing,
+# to try a build: the zips are then attached to the workflow run.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            file: CryptoScan-Windows.zip
+          - os: macos-latest
+            file: CryptoScan-Mac-Apple-silicon.zip
+          - os: macos-15-intel
+            file: CryptoScan-Mac-Intel.zip
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      FILE: ${{ matrix.file }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install . -r packaging/requirements.txt
+      - run: pyinstaller --noconfirm packaging/cryptoscan.spec
+      - name: Check that the app starts and contains everything it needs
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            app=dist/CryptoScan/CryptoScan.exe
+          else
+            app=dist/CryptoScan.app/Contents/MacOS/CryptoScan
+          fi
+          test "$("$app" --self-test)" = ok
+      - name: Zip
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            (cd dist && 7z a -tzip "../$FILE" CryptoScan)
+          else
+            ditto -c -k --keepParent dist/CryptoScan.app "$FILE"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Checksums
+        run: cd files && sha256sum *.zip > SHA256SUMS.txt
+      - name: Publish the release
+        run: >
+          gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY"
+          --title "CryptoScan ${TAG#v}" --generate-notes --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}

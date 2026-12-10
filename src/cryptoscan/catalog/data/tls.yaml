@@ -1,0 +1,203 @@
+# TLS catalogue: named groups, cipher suites and their components.
+#
+#   pq:        vulnerable | hybrid | pqc | safe | reduced
+#   classical: ok | weak | broken
+#   curve:     for a classical elliptic-curve algorithm, its curve (names in policy.py)
+#   bits:      for RSA and finite-field DH, the key or group size
+# The policy (policy.yaml, changed on the Settings page) rates a curve or size as weak;
+# an entry here says `classical: weak` only for reasons that do not depend on advice.
+x-notes:
+  small: &small >-
+    Smallest parameter set. After the lattice results of November 2026, advisories prefer the larger sets where the application allows.
+#
+# Identifiers are the IANA code points. See docs/catalog.md.
+
+# Key exchange groups (IANA "TLS Supported Groups"). `tls13: false` marks
+# groups that only exist for TLS 1.2 and earlier.
+groups:
+  - { id: 0x11EC, name: X25519MLKEM768, pq: hybrid, classical: ok, family: ML-KEM-768 + X25519 }
+  - { id: 0x11EB, name: SecP256r1MLKEM768, pq: hybrid, classical: ok, family: ML-KEM-768 + ECDH P-256 }
+  - { id: 0x11ED, name: SecP384r1MLKEM1024, pq: hybrid, classical: ok, family: ML-KEM-1024 + ECDH P-384 }
+  - { id: 0x0200, name: MLKEM512, pq: pqc, classical: ok, family: ML-KEM-512, note: *small }
+  - { id: 0x0201, name: MLKEM768, pq: pqc, classical: ok, family: ML-KEM-768 }
+  - { id: 0x0202, name: MLKEM1024, pq: pqc, classical: ok, family: ML-KEM-1024 }
+  - id: 0x6399
+    name: X25519Kyber768Draft00
+    pq: hybrid
+    classical: ok
+    family: Kyber-768 (pre-standard) + X25519
+    note: Obsolete pre-standard draft; replace with X25519MLKEM768.
+  - id: 0x639A
+    name: SecP256r1Kyber768Draft00
+    pq: hybrid
+    classical: ok
+    family: Kyber-768 (pre-standard) + ECDH P-256
+    note: Obsolete pre-standard draft; replace with SecP256r1MLKEM768.
+
+  - { id: 0x001D, name: x25519, pq: vulnerable, classical: ok, family: X25519, curve: x25519 }
+  - { id: 0x001E, name: x448, pq: vulnerable, classical: ok, family: X448, curve: x448 }
+  - { id: 0x0017, name: secp256r1, pq: vulnerable, classical: ok, family: ECDH P-256, curve: p-256 }
+  - { id: 0x0018, name: secp384r1, pq: vulnerable, classical: ok, family: ECDH P-384, curve: p-384 }
+  - { id: 0x0019, name: secp521r1, pq: vulnerable, classical: ok, family: ECDH P-521, curve: p-521 }
+  - { id: 0x001F, name: brainpoolP256r1tls13, pq: vulnerable, classical: ok, family: ECDH Brainpool P-256, curve: brainpoolp256r1 }
+  - { id: 0x0020, name: brainpoolP384r1tls13, pq: vulnerable, classical: ok, family: ECDH Brainpool P-384, curve: brainpoolp384r1 }
+  - { id: 0x0021, name: brainpoolP512r1tls13, pq: vulnerable, classical: ok, family: ECDH Brainpool P-512, curve: brainpoolp512r1 }
+  - { id: 0x0029, name: curveSM2, pq: vulnerable, classical: ok, family: ECDH SM2, curve: sm2 }
+  - { id: 0x0100, name: ffdhe2048, pq: vulnerable, classical: ok, family: "Finite-field DH, 2048-bit", bits: 2048 }
+  - { id: 0x0101, name: ffdhe3072, pq: vulnerable, classical: ok, family: "Finite-field DH, 3072-bit", bits: 3072 }
+  - { id: 0x0102, name: ffdhe4096, pq: vulnerable, classical: ok, family: "Finite-field DH, 4096-bit", bits: 4096 }
+  - { id: 0x0103, name: ffdhe6144, pq: vulnerable, classical: ok, family: "Finite-field DH, 6144-bit", bits: 6144 }
+  - { id: 0x0104, name: ffdhe8192, pq: vulnerable, classical: ok, family: "Finite-field DH, 8192-bit", bits: 8192 }
+
+  - { id: 0x001A, name: brainpoolP256r1, tls13: false, pq: vulnerable, classical: ok, family: ECDH Brainpool P-256, curve: brainpoolp256r1 }
+  - { id: 0x001B, name: brainpoolP384r1, tls13: false, pq: vulnerable, classical: ok, family: ECDH Brainpool P-384, curve: brainpoolp384r1 }
+  - { id: 0x001C, name: brainpoolP512r1, tls13: false, pq: vulnerable, classical: ok, family: ECDH Brainpool P-512, curve: brainpoolp512r1 }
+  - { id: 0x0015, name: secp224r1, tls13: false, pq: vulnerable, classical: weak, family: ECDH P-224 }
+  - { id: 0x0016, name: secp256k1, tls13: false, pq: vulnerable, classical: ok, family: ECDH secp256k1, curve: secp256k1 }
+  - { id: 0x0013, name: secp192r1, tls13: false, pq: vulnerable, classical: broken, family: ECDH P-192 }
+
+# TLS 1.3 cipher suites: record protection and hash only. Key exchange and
+# authentication are negotiated separately in TLS 1.3.
+cipher_suites_tls13:
+  - { id: 0x1301, name: TLS_AES_128_GCM_SHA256 }
+  - { id: 0x1302, name: TLS_AES_256_GCM_SHA384 }
+  - { id: 0x1303, name: TLS_CHACHA20_POLY1305_SHA256 }
+  - { id: 0x1304, name: TLS_AES_128_CCM_SHA256 }
+  - { id: 0x1305, name: TLS_AES_128_CCM_8_SHA256 }
+
+# Cipher suites for TLS 1.2 and earlier. The name is parsed into
+# TLS_<key exchange>_<authentication>_WITH_<encryption>_<mac>, and each part is
+# classified from `components` below.
+cipher_suites_legacy:
+  - { id: 0xC02B, name: TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 }
+  - { id: 0xC02C, name: TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 }
+  - { id: 0xC02F, name: TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 }
+  - { id: 0xC030, name: TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 }
+  - { id: 0xCCA8, name: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 }
+  - { id: 0xCCA9, name: TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 }
+  - { id: 0xCCAA, name: TLS_DHE_RSA_WITH_CHACHA20_POLY1305_SHA256 }
+  - { id: 0xC0AC, name: TLS_ECDHE_ECDSA_WITH_AES_128_CCM }
+  - { id: 0xC0AD, name: TLS_ECDHE_ECDSA_WITH_AES_256_CCM }
+  - { id: 0xC023, name: TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256 }
+  - { id: 0xC024, name: TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384 }
+  - { id: 0xC027, name: TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256 }
+  - { id: 0xC028, name: TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384 }
+  - { id: 0xC009, name: TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA }
+  - { id: 0xC00A, name: TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA }
+  - { id: 0xC013, name: TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA }
+  - { id: 0xC014, name: TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA }
+  - { id: 0xC008, name: TLS_ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA }
+  - { id: 0xC012, name: TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA }
+  - { id: 0xC007, name: TLS_ECDHE_ECDSA_WITH_RC4_128_SHA }
+  - { id: 0xC011, name: TLS_ECDHE_RSA_WITH_RC4_128_SHA }
+  - { id: 0x009E, name: TLS_DHE_RSA_WITH_AES_128_GCM_SHA256 }
+  - { id: 0x009F, name: TLS_DHE_RSA_WITH_AES_256_GCM_SHA384 }
+  - { id: 0xC09E, name: TLS_DHE_RSA_WITH_AES_128_CCM }
+  - { id: 0xC09F, name: TLS_DHE_RSA_WITH_AES_256_CCM }
+  - { id: 0x0067, name: TLS_DHE_RSA_WITH_AES_128_CBC_SHA256 }
+  - { id: 0x006B, name: TLS_DHE_RSA_WITH_AES_256_CBC_SHA256 }
+  - { id: 0x0033, name: TLS_DHE_RSA_WITH_AES_128_CBC_SHA }
+  - { id: 0x0039, name: TLS_DHE_RSA_WITH_AES_256_CBC_SHA }
+  - { id: 0x0045, name: TLS_DHE_RSA_WITH_CAMELLIA_128_CBC_SHA }
+  - { id: 0x0088, name: TLS_DHE_RSA_WITH_CAMELLIA_256_CBC_SHA }
+  - { id: 0x0016, name: TLS_DHE_RSA_WITH_3DES_EDE_CBC_SHA }
+  - { id: 0x0015, name: TLS_DHE_RSA_WITH_DES_CBC_SHA }
+  - { id: 0x0032, name: TLS_DHE_DSS_WITH_AES_128_CBC_SHA }
+  - { id: 0x0038, name: TLS_DHE_DSS_WITH_AES_256_CBC_SHA }
+  - { id: 0x0013, name: TLS_DHE_DSS_WITH_3DES_EDE_CBC_SHA }
+  - { id: 0x009C, name: TLS_RSA_WITH_AES_128_GCM_SHA256 }
+  - { id: 0x009D, name: TLS_RSA_WITH_AES_256_GCM_SHA384 }
+  - { id: 0xC09C, name: TLS_RSA_WITH_AES_128_CCM }
+  - { id: 0xC09D, name: TLS_RSA_WITH_AES_256_CCM }
+  - { id: 0x003C, name: TLS_RSA_WITH_AES_128_CBC_SHA256 }
+  - { id: 0x003D, name: TLS_RSA_WITH_AES_256_CBC_SHA256 }
+  - { id: 0x002F, name: TLS_RSA_WITH_AES_128_CBC_SHA }
+  - { id: 0x0035, name: TLS_RSA_WITH_AES_256_CBC_SHA }
+  - { id: 0x0041, name: TLS_RSA_WITH_CAMELLIA_128_CBC_SHA }
+  - { id: 0x0084, name: TLS_RSA_WITH_CAMELLIA_256_CBC_SHA }
+  - { id: 0x000A, name: TLS_RSA_WITH_3DES_EDE_CBC_SHA }
+  - { id: 0x0009, name: TLS_RSA_WITH_DES_CBC_SHA }
+  - { id: 0x0005, name: TLS_RSA_WITH_RC4_128_SHA }
+  - { id: 0x0004, name: TLS_RSA_WITH_RC4_128_MD5 }
+  - { id: 0x003B, name: TLS_RSA_WITH_NULL_SHA256 }
+  - { id: 0x0002, name: TLS_RSA_WITH_NULL_SHA }
+  - { id: 0x0001, name: TLS_RSA_WITH_NULL_MD5 }
+  - { id: 0x0034, name: TLS_DH_anon_WITH_AES_128_CBC_SHA }
+  - { id: 0x003A, name: TLS_DH_anon_WITH_AES_256_CBC_SHA }
+  - { id: 0xC018, name: TLS_ECDH_anon_WITH_AES_128_CBC_SHA }
+  - { id: 0xC019, name: TLS_ECDH_anon_WITH_AES_256_CBC_SHA }
+
+components:
+  key_exchange:
+    ECDHE: { pq: vulnerable, classical: ok, family: Ephemeral ECDH }
+    DHE: { pq: vulnerable, classical: ok, family: Ephemeral finite-field DH }
+    RSA:
+      pq: vulnerable
+      classical: weak
+      family: RSA key transport
+      note: No forward secrecy; one key compromise exposes all recorded sessions.
+    ECDH: { pq: vulnerable, classical: ok, family: ECDH }
+    DH: { pq: vulnerable, classical: ok, family: Finite-field DH }
+  authentication:
+    RSA: { pq: vulnerable, classical: ok, family: RSA }
+    ECDSA: { pq: vulnerable, classical: ok, family: ECDSA }
+    DSS: { pq: vulnerable, classical: weak, family: DSA }
+    anon:
+      pq: vulnerable
+      classical: broken
+      family: No authentication
+      note: Anonymous key exchange; open to active interception.
+  encryption:
+    AES_256_GCM: { pq: safe, classical: ok, family: AES-256-GCM }
+    AES_128_GCM: { pq: reduced, classical: ok, family: AES-128-GCM }
+    CHACHA20_POLY1305: { pq: safe, classical: ok, family: ChaCha20-Poly1305 }
+    AES_256_CCM: { pq: safe, classical: ok, family: AES-256-CCM }
+    AES_128_CCM: { pq: reduced, classical: ok, family: AES-128-CCM }
+    AES_128_CCM_8: { pq: reduced, classical: weak, family: AES-128-CCM (8-byte tag) }
+    AES_256_CBC: { pq: safe, classical: weak, family: AES-256-CBC, note: CBC mode with MAC-then-encrypt. }
+    AES_128_CBC: { pq: reduced, classical: weak, family: AES-128-CBC, note: CBC mode with MAC-then-encrypt. }
+    CAMELLIA_256_CBC: { pq: safe, classical: weak, family: Camellia-256-CBC, note: CBC mode with MAC-then-encrypt. }
+    CAMELLIA_128_CBC: { pq: reduced, classical: weak, family: Camellia-128-CBC, note: CBC mode with MAC-then-encrypt. }
+    3DES_EDE_CBC: { pq: reduced, classical: weak, family: Triple DES, note: 64-bit block cipher. }
+    DES_CBC: { pq: reduced, classical: broken, family: DES }
+    RC4_128: { pq: reduced, classical: broken, family: RC4 }
+    "NULL": { pq: safe, classical: broken, family: No encryption }
+  integrity:
+    SHA384: { pq: safe, classical: ok, family: SHA-384 }
+    SHA256: { pq: safe, classical: ok, family: SHA-256 }
+    SHA: { pq: safe, classical: weak, family: HMAC-SHA-1 }
+    MD5: { pq: safe, classical: broken, family: HMAC-MD5 }
+    AEAD: { pq: safe, classical: ok, family: AEAD tag }
+
+protocol_versions:
+  - { id: 0x0304, name: TLS 1.3, pq: safe, classical: ok }
+  - { id: 0x0303, name: TLS 1.2, pq: vulnerable, classical: ok, note: Cannot negotiate post-quantum key exchange. }
+  - { id: 0x0302, name: TLS 1.1, pq: vulnerable, classical: weak, note: Deprecated (RFC 8996). Cannot negotiate post-quantum key exchange. }
+  - { id: 0x0301, name: TLS 1.0, pq: vulnerable, classical: weak, note: Deprecated (RFC 8996). Cannot negotiate post-quantum key exchange. }
+
+# Signature schemes (IANA "TLS SignatureScheme"). All are offered in probes;
+# offering the post-quantum schemes lets a server present an ML-DSA
+# certificate if it has one. The scheme a server actually signs its handshake
+# with is reported as an authentication finding.
+signature_schemes:
+  - { id: 0x0904, name: mldsa44, pq: pqc, classical: ok, family: ML-DSA-44, note: *small }
+  - { id: 0x0905, name: mldsa65, pq: pqc, classical: ok, family: ML-DSA-65 }
+  - { id: 0x0906, name: mldsa87, pq: pqc, classical: ok, family: ML-DSA-87 }
+  - { id: 0x0807, name: ed25519, pq: vulnerable, classical: ok, family: Ed25519, curve: ed25519 }
+  - { id: 0x0808, name: ed448, pq: vulnerable, classical: ok, family: Ed448, curve: ed448 }
+  - { id: 0x0403, name: ecdsa_secp256r1_sha256, pq: vulnerable, classical: ok, family: ECDSA P-256, curve: p-256 }
+  - { id: 0x0503, name: ecdsa_secp384r1_sha384, pq: vulnerable, classical: ok, family: ECDSA P-384, curve: p-384 }
+  - { id: 0x0603, name: ecdsa_secp521r1_sha512, pq: vulnerable, classical: ok, family: ECDSA P-521, curve: p-521 }
+  - { id: 0x0804, name: rsa_pss_rsae_sha256, pq: vulnerable, classical: ok, family: RSA-PSS }
+  - { id: 0x0805, name: rsa_pss_rsae_sha384, pq: vulnerable, classical: ok, family: RSA-PSS }
+  - { id: 0x0806, name: rsa_pss_rsae_sha512, pq: vulnerable, classical: ok, family: RSA-PSS }
+  - { id: 0x0809, name: rsa_pss_pss_sha256, pq: vulnerable, classical: ok, family: RSA-PSS }
+  - { id: 0x080A, name: rsa_pss_pss_sha384, pq: vulnerable, classical: ok, family: RSA-PSS }
+  - { id: 0x080B, name: rsa_pss_pss_sha512, pq: vulnerable, classical: ok, family: RSA-PSS }
+  - { id: 0x0401, name: rsa_pkcs1_sha256, pq: vulnerable, classical: ok, family: RSA PKCS#1 v1.5 }
+  - { id: 0x0501, name: rsa_pkcs1_sha384, pq: vulnerable, classical: ok, family: RSA PKCS#1 v1.5 }
+  - { id: 0x0601, name: rsa_pkcs1_sha512, pq: vulnerable, classical: ok, family: RSA PKCS#1 v1.5 }
+  - { id: 0x0203, name: ecdsa_sha1, pq: vulnerable, classical: weak, family: ECDSA with SHA-1 }
+  - { id: 0x0201, name: rsa_pkcs1_sha1, pq: vulnerable, classical: weak, family: RSA with SHA-1 }
+  - { id: 0x0202, name: dsa_sha1, pq: vulnerable, classical: broken, family: DSA with SHA-1 }
+  - { id: 0x0402, name: dsa_sha256, pq: vulnerable, classical: weak, family: DSA }

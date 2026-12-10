@@ -1,0 +1,279 @@
+# Source-code rules. Every rule is a regular expression applied to one line.
+#
+# Rule fields
+#   id       unique name
+#   files    file extensions (without dot) or exact file names the rule applies to;
+#            "*" means every text file
+#   pattern  regular expression. A named group "alg" captures an algorithm name,
+#            which is then looked up in "algorithms" below.
+#   label    what the API is; shown as "label: captured name"
+#   use      how the captured algorithm is used: cipher | signature | key_agreement |
+#            digest | mac | keygen | protocol | auto
+#   Rules without an "alg" group are fixed findings and carry their own
+#   name / role / family / pq / classical / note.
+#
+# Algorithm fields
+#   match    regular expression (case-insensitive) searched in the captured name
+#   kind     kem | sig | asym | sym | hash | protocol   (decides the role, with "use")
+#   pq / classical / family / note / curve / bits   as in the network catalogue
+# The first matching algorithm wins, so order matters.
+#
+# Patterns must stay simple: no nested quantifiers. Lines over 2000 characters
+# are skipped.
+
+algorithms:
+  # Post-quantum and hybrid
+  - { match: 'x25519.?(ml-?kem|kyber)|secp\d+r1.?ml-?kem|mlkem768x25519', kind: kem, family: ML-KEM hybrid, pq: hybrid, classical: ok }
+  - { match: '^(ml[-_]?kem|kyber|frodo|hqc|bike|classic.?mceliece|sntrup)', kind: kem, family: Post-quantum KEM, pq: pqc, classical: ok }
+  - { match: '^(ml[-_]?dsa|dilithium|slh[-_]?dsa|sphincs|falcon|fn[-_]?dsa|lms|hss|xmss)', kind: sig, family: Post-quantum signature, pq: pqc, classical: ok }
+
+  # Protocol versions pinned in code or configuration
+  - { match: '^(sslv?2|ssl2)', kind: protocol, family: SSL 2.0, pq: vulnerable, classical: broken, note: SSL 2.0 is broken. }
+  - { match: '^(sslv?3|ssl3|ssl30|versionssl30)', kind: protocol, family: SSL 3.0, pq: vulnerable, classical: broken, note: SSL 3.0 is broken (POODLE). }
+  - { match: '^(tlsv?1[._]?3|tls13|versiontls13)', kind: protocol, family: TLS 1.3, pq: safe, classical: ok }
+  - { match: '^(tlsv?1[._]?2|tls12|versiontls12)', kind: protocol, family: TLS 1.2, pq: vulnerable, classical: ok, note: TLS 1.2 cannot negotiate post-quantum key exchange. }
+  - { match: '^(tlsv?1[._]?1|tls11|versiontls11)', kind: protocol, family: TLS 1.1, pq: vulnerable, classical: weak, note: Deprecated (RFC 8996). }
+  - { match: '^(tlsv?1([._]0)?(_method)?|tls10?|versiontls10)$', kind: protocol, family: TLS 1.0, pq: vulnerable, classical: weak, note: Deprecated (RFC 8996). }
+  - { match: '^(tls|ssl|sslv23|default|all)$', kind: protocol, family: TLS (version negotiated), pq: safe, classical: ok }
+
+  # JOSE / JWT identifiers
+  - { match: '^(RS|PS)(256|384|512)$', kind: sig, family: RSA signature (JWT), pq: vulnerable, classical: ok }
+  - { match: '^ES256K?$', kind: sig, family: ECDSA P-256 signature (JWT), pq: vulnerable, classical: ok, curve: p-256 }
+  - { match: '^ES384$', kind: sig, family: ECDSA P-384 signature (JWT), pq: vulnerable, classical: ok, curve: p-384 }
+  - { match: '^ES512$', kind: sig, family: ECDSA P-521 signature (JWT), pq: vulnerable, classical: ok, curve: p-521 }
+  - { match: '^EdDSA$', kind: sig, family: EdDSA signature (JWT), pq: vulnerable, classical: ok, curve: ed25519 }
+  - { match: '^HS(256|384|512)$', kind: hash, family: HMAC (JWT), pq: safe, classical: ok }
+
+  # Signatures named with their hash
+  - { match: '(md5|md2).*(rsa|dsa)|(rsa|dsa).*(md5|md2)', kind: sig, family: RSA or DSA signature with MD5, pq: vulnerable, classical: broken }
+  - { match: 'sha-?1.*(rsa|ecdsa|dsa)|(rsa|ecdsa|dsa).*sha-?1$', kind: sig, family: Signature with SHA-1, pq: vulnerable, classical: weak }
+  - { match: 'with(rsa|ecdsa|dsa|eddsa)|^rsa-sha|^ecdsa-with|rsassa|rsa-pss|^ecdsa', kind: sig, family: Classical signature, pq: vulnerable, classical: ok }
+  - { match: '^(ed25519|ed448|eddsa)', kind: sig, family: EdDSA, pq: vulnerable, classical: ok, curve: ed25519 }
+  - { match: '^(dsa|dss|gendsa|dsaparam)', kind: sig, family: DSA, pq: vulnerable, classical: weak, note: DSA is withdrawn (FIPS 186-5). }
+
+  # Key agreement and public-key encryption
+  - { match: '^(x25519|xdh)', kind: kem, family: X25519, pq: vulnerable, classical: ok, curve: x25519 }
+  - { match: '^x448', kind: kem, family: X448, pq: vulnerable, classical: ok, curve: x448 }
+  - { match: '^(ecdh|ecdiffiehellman|ecmqv|ecies)', kind: kem, family: Elliptic-curve Diffie-Hellman, pq: vulnerable, classical: ok }
+  - { match: '^(dh|diffie-?hellman|dhparam|elgamal)', kind: kem, family: Diffie-Hellman, pq: vulnerable, classical: ok }
+  - { match: '^rsa-oaep', kind: kem, family: RSA encryption, pq: vulnerable, classical: ok }
+  - { match: '^(rsa|genrsa)', kind: asym, family: RSA, pq: vulnerable, classical: ok }
+  - { match: '^(secp256r1|prime256|nistp256|p-?256)', kind: asym, family: Elliptic curve P-256, pq: vulnerable, classical: ok, curve: p-256 }
+  - { match: '^secp256k1', kind: asym, family: Elliptic curve secp256k1, pq: vulnerable, classical: ok, curve: secp256k1 }
+  - { match: '^(secp384r1|nistp384|p-?384)', kind: asym, family: Elliptic curve P-384, pq: vulnerable, classical: ok, curve: p-384 }
+  - { match: '^(secp521r1|nistp521|p-?521)', kind: asym, family: Elliptic curve P-521, pq: vulnerable, classical: ok, curve: p-521 }
+  - { match: '^brainpool', kind: asym, family: Brainpool curve, pq: vulnerable, classical: ok, curve: brainpoolp256r1 }
+  - { match: '^curve25519', kind: asym, family: Curve25519, pq: vulnerable, classical: ok, curve: x25519 }
+  - { match: '^(ec|ecc|elliptic|ecparam|ecdsacng|secp|nistp)', kind: asym, family: Elliptic-curve cryptography, pq: vulnerable, classical: ok }
+
+  # Symmetric ciphers. Weak modes and algorithms first.
+  - { match: '^(rc4|arc4|arcfour)', kind: sym, family: RC4, pq: reduced, classical: broken, note: RC4 is broken. }
+  - { match: '^(rc2|arc2)', kind: sym, family: RC2, pq: reduced, classical: broken }
+  - { match: '^(des-?ede|3des|des3|tripledes|des-ede3)', kind: sym, family: Triple DES, pq: reduced, classical: weak, note: 64-bit block cipher (Sweet32); disallowed by NIST. }
+  - { match: '^des($|[^a-z])|^descryptoserviceprovider', kind: sym, family: DES, pq: reduced, classical: broken, note: 56-bit key. }
+  - { match: '^(blowfish|bf($|-)|idea|cast5|seed)', kind: sym, family: Legacy 64-bit block cipher, pq: reduced, classical: weak }
+  - { match: '[/_-]ecb', kind: sym, family: ECB mode, pq: safe, classical: weak, note: ECB mode leaks patterns in the plaintext. }
+  - { match: '^aes[-_]?128', kind: sym, family: AES-128, pq: reduced, classical: ok, note: "128-bit key; margin reduced by Grover's algorithm, still accepted by NIST." }
+  - { match: '^(aes|chacha|xchacha|camellia|aria|sm4|a(128|192|256)(gcm|cbc))', kind: sym, family: Symmetric cipher, pq: safe, classical: ok }
+  - { match: '^pbe', kind: sym, family: Password-based encryption, pq: safe, classical: ok }
+
+  # Hashes and MACs
+  - { match: '(^|[^a-z])md[245]($|[^a-z0-9])|^md5', kind: hash, family: MD5, pq: safe, classical: weak, note: 'Collisions are practical. Acceptable only for non-security checksums.' }
+  - { match: '(^|[^a-z0-9])sha-?1($|[^0-9])|^sha1', kind: hash, family: SHA-1, pq: safe, classical: weak, note: Collisions are practical; disallowed for signatures. }
+  - { match: 'sha|blake|ripemd|whirlpool|sm3|shake|keccak|hmac|poly1305|cmac|gmac|pbkdf|scrypt|argon|bcrypt', kind: hash, family: Hash or MAC, pq: safe, classical: ok }
+
+rules:
+  # ---------------------------------------------------------------- Java / JVM
+  - { id: java-keypairgenerator, files: [java, kt, kts, scala, groovy], use: keygen, label: KeyPairGenerator,
+      pattern: 'KeyPairGenerator\.getInstance\(\s*"(?P<alg>[^"]{1,60})"' }
+  - { id: java-keyfactory, files: [java, kt, kts, scala, groovy], use: keygen, label: KeyFactory,
+      pattern: 'KeyFactory\.getInstance\(\s*"(?P<alg>[^"]{1,60})"' }
+  - { id: java-cipher, files: [java, kt, kts, scala, groovy], use: cipher, label: Cipher,
+      pattern: 'Cipher\.getInstance\(\s*"(?P<alg>[^"]{1,80})"' }
+  - { id: java-signature, files: [java, kt, kts, scala, groovy], use: signature, label: Signature,
+      pattern: 'Signature\.getInstance\(\s*"(?P<alg>[^"]{1,60})"' }
+  - { id: java-keyagreement, files: [java, kt, kts, scala, groovy], use: key_agreement, label: KeyAgreement,
+      pattern: 'KeyAgreement\.getInstance\(\s*"(?P<alg>[^"]{1,60})"' }
+  - { id: java-messagedigest, files: [java, kt, kts, scala, groovy], use: digest, label: MessageDigest,
+      pattern: 'MessageDigest\.getInstance\(\s*"(?P<alg>[^"]{1,60})"' }
+  - { id: java-mac, files: [java, kt, kts, scala, groovy], use: mac, label: Mac,
+      pattern: 'Mac\.getInstance\(\s*"(?P<alg>[^"]{1,60})"' }
+  - { id: java-keygenerator, files: [java, kt, kts, scala, groovy], use: keygen, label: KeyGenerator,
+      pattern: 'KeyGenerator\.getInstance\(\s*"(?P<alg>[^"]{1,60})"' }
+  - { id: java-sslcontext, files: [java, kt, kts, scala, groovy], use: protocol, label: SSLContext,
+      pattern: 'SSLContext\.getInstance\(\s*"(?P<alg>[^"]{1,20})"' }
+  - { id: java-jwt-enum, files: [java, kt, kts, scala, groovy], use: signature, label: JWT algorithm,
+      pattern: '\b(?:SignatureAlgorithm|JWSAlgorithm|Jwts\.SIG)\.(?P<alg>(?:RS|ES|PS|HS)(?:256|384|512)|EdDSA)\b' }
+  - { id: java-jwt-auth0, files: [java, kt, kts, scala, groovy], use: signature, label: JWT algorithm,
+      pattern: '\bAlgorithm\.(?P<alg>RSA|ECDSA)(?:256|384|512)\(' }
+  - { id: java-key-types, files: [java, kt, kts, scala, groovy], use: keygen, label: Key type,
+      pattern: '\b(?P<alg>RSA|EC|DSA|DH)(?:Public|Private)Key\b' }
+
+  # ------------------------------------------------- JavaScript / TypeScript
+  - { id: js-generatekeypair, files: [js, mjs, cjs, ts, mts, cts, tsx, jsx], use: keygen, label: crypto.generateKeyPair,
+      pattern: 'generateKeyPair(?:Sync)?\(\s*[''"`](?P<alg>[\w-]{1,30})[''"`]' }
+  - { id: js-cipher, files: [js, mjs, cjs, ts, mts, cts, tsx, jsx], use: cipher, label: crypto.createCipheriv,
+      pattern: 'create(?:Cipher|Decipher)(?:iv)?\(\s*[''"`](?P<alg>[\w-]{1,40})[''"`]' }
+  - { id: js-hash, files: [js, mjs, cjs, ts, mts, cts, tsx, jsx], use: digest, label: crypto.createHash,
+      pattern: 'createHash\(\s*[''"`](?P<alg>[\w-]{1,30})[''"`]' }
+  - { id: js-hmac, files: [js, mjs, cjs, ts, mts, cts, tsx, jsx], use: mac, label: crypto.createHmac,
+      pattern: 'createHmac\(\s*[''"`](?P<alg>[\w-]{1,30})[''"`]' }
+  - { id: js-sign, files: [js, mjs, cjs, ts, mts, cts, tsx, jsx],
+      pattern: '\bcreate(?:Sign|Verify)\(',
+      name: Asymmetric signature (crypto.createSign / createVerify), role: authentication,
+      family: RSA / ECDSA / DSA signature, pq: vulnerable, classical: ok }
+  - { id: js-ecdh, files: [js, mjs, cjs, ts, mts, cts, tsx, jsx],
+      pattern: '\bcreateECDH\(',
+      name: ECDH key agreement (crypto.createECDH), role: key_exchange,
+      family: Elliptic-curve Diffie-Hellman, pq: vulnerable, classical: ok }
+  - { id: js-dh, files: [js, mjs, cjs, ts, mts, cts, tsx, jsx],
+      pattern: '\b(?:createDiffieHellman(?:Group)?|getDiffieHellman)\(',
+      name: Diffie-Hellman key agreement (crypto.createDiffieHellman), role: key_exchange,
+      family: Diffie-Hellman, pq: vulnerable, classical: ok }
+  - { id: js-rsa-encrypt, files: [js, mjs, cjs, ts, mts, cts, tsx, jsx],
+      pattern: '\b(?:publicEncrypt|privateDecrypt)\(',
+      name: RSA encryption (crypto.publicEncrypt / privateDecrypt), role: key_exchange,
+      family: RSA encryption, pq: vulnerable, classical: ok }
+  - { id: js-webcrypto, files: [js, mjs, cjs, ts, mts, cts, tsx, jsx], use: auto, label: WebCrypto,
+      pattern: '\bname\s*:\s*[''"`](?P<alg>RSA-OAEP|RSA-PSS|RSASSA-PKCS1-v1_5|ECDSA|ECDH|Ed25519|X25519|ML-KEM-\d+|ML-DSA-\d+)[''"`]' }
+  - { id: js-tls-version, files: [js, mjs, cjs, ts, mts, cts, tsx, jsx], use: protocol, label: TLS version,
+      pattern: '\b(?:minVersion|maxVersion|secureProtocol)\s*:\s*[''"`](?P<alg>(?:TLSv1(?:[._][0-3])?|SSLv[23]))(?:_method)?[''"`]' }
+  - { id: js-forge-rsa, files: [js, mjs, cjs, ts, mts, cts, tsx, jsx],
+      pattern: '\bpki\.rsa\.generateKeyPair\(|new\s+NodeRSA\(',
+      name: RSA key generation (node-forge / node-rsa), role: public_key,
+      family: RSA, pq: vulnerable, classical: ok }
+  - { id: js-elliptic, files: [js, mjs, cjs, ts, mts, cts, tsx, jsx],
+      pattern: 'new\s+(?:EC|ec|EdDSA|eddsa)\(\s*[''"`](?:secp256k1|p256|p384|p521|ed25519|curve25519)[''"`]',
+      name: Elliptic-curve keys (elliptic library), role: public_key,
+      family: Elliptic-curve cryptography, pq: vulnerable, classical: ok }
+
+  # ---------------------------------------------------------------------- PHP
+  - { id: php-pkey-new, files: [php, phtml, inc],
+      pattern: '\bopenssl_pkey_new\(',
+      name: Asymmetric key generation (openssl_pkey_new), role: public_key,
+      family: RSA (default) / EC / DH, pq: vulnerable, classical: ok }
+  - { id: php-keytype, files: [php, phtml, inc], use: keygen, label: OpenSSL key type,
+      pattern: '\bOPENSSL_KEYTYPE_(?P<alg>RSA|DSA|DH|EC)\b' }
+  - { id: php-rsa-encrypt, files: [php, phtml, inc],
+      pattern: '\bopenssl_(?:public_encrypt|private_decrypt|private_encrypt|public_decrypt|seal|open)\(',
+      name: RSA encryption (openssl_public_encrypt and related), role: key_exchange,
+      family: RSA encryption, pq: vulnerable, classical: ok }
+  - { id: php-sign, files: [php, phtml, inc],
+      pattern: '\bopenssl_(?:sign|verify)\(',
+      name: Asymmetric signature (openssl_sign / openssl_verify), role: authentication,
+      family: RSA / ECDSA / DSA signature, pq: vulnerable, classical: ok }
+  - { id: php-derive, files: [php, phtml, inc],
+      pattern: '\bopenssl_(?:dh_compute_key|pkey_derive)\(',
+      name: Diffie-Hellman key agreement (openssl_pkey_derive), role: key_exchange,
+      family: Diffie-Hellman / ECDH, pq: vulnerable, classical: ok }
+  - { id: php-encrypt, files: [php, phtml, inc], use: cipher, label: openssl_encrypt,
+      pattern: '\bopenssl_(?:encrypt|decrypt)\(\s*[^,]{1,80},\s*[''"](?P<alg>[\w-]{1,40})[''"]' }
+  - { id: php-md5-sha1, files: [php, phtml, inc], use: digest, label: PHP hash function,
+      pattern: '(?<![\w>$:])(?P<alg>md5|sha1)(?:_file)?\s*\(' }
+  - { id: php-hash, files: [php, phtml, inc], use: digest, label: hash,
+      pattern: '\bhash(?:_file|_init)?\(\s*[''"](?P<alg>[\w/,-]{1,30})[''"]' }
+  - { id: php-hash-hmac, files: [php, phtml, inc], use: mac, label: hash_hmac,
+      pattern: '\bhash_hmac(?:_file)?\(\s*[''"](?P<alg>[\w/,-]{1,30})[''"]' }
+  - { id: php-mcrypt, files: [php, phtml, inc],
+      pattern: '\bmcrypt_\w+\(',
+      name: mcrypt (removed from PHP), role: encryption,
+      family: mcrypt, pq: reduced, classical: weak, note: mcrypt is unmaintained and was removed in PHP 7.2. }
+  - { id: php-phpseclib, files: [php, phtml, inc], use: keygen, label: phpseclib,
+      pattern: '\b(?P<alg>RSA|EC|DSA|DH)::(?:createKey|createParameters|load\w*)\(' }
+  - { id: php-sodium-kx, files: [php, phtml, inc],
+      pattern: '\bsodium_crypto_(?:box|kx|scalarmult)\w*\(',
+      name: X25519 key agreement (libsodium box / kx), role: key_exchange,
+      family: Elliptic-curve Diffie-Hellman, pq: vulnerable, classical: ok }
+  - { id: php-sodium-sign, files: [php, phtml, inc],
+      pattern: '\bsodium_crypto_sign\w*\(',
+      name: Ed25519 signature (libsodium sign), role: authentication,
+      family: EdDSA, pq: vulnerable, classical: ok }
+
+  # ------------------------------------------------------------------- Python
+  - { id: py-generate, files: [py], use: keygen, label: cryptography key generation,
+      pattern: '\b(?P<alg>rsa|ec|dsa|dh)\.generate_(?:private_key|parameters)\(' }
+  - { id: py-curve-keys, files: [py], use: auto, label: cryptography key,
+      pattern: '\b(?P<alg>X25519|X448|Ed25519|Ed448)(?:Private|Public)Key\.(?:generate|from_\w+)\(' }
+  - { id: py-hashlib, files: [py], use: digest, label: hashlib,
+      pattern: '\bhashlib\.(?:new\(\s*[''"])?(?P<alg>md5|sha1)\b' }
+  - { id: py-hazmat-cipher, files: [py], use: cipher, label: cryptography cipher,
+      pattern: '\balgorithms\.(?P<alg>TripleDES|ARC4|Blowfish|DES|IDEA|CAST5|SEED|AES128)\(' }
+  - { id: py-ecb, files: [py],
+      pattern: '\bmodes\.ECB\(|\bMODE_ECB\b',
+      name: ECB mode, role: encryption, family: ECB mode, pq: safe, classical: weak,
+      note: ECB mode leaks patterns in the plaintext. }
+  - { id: py-pycryptodome-keys, files: [py], use: keygen, label: PyCryptodome key,
+      pattern: '\b(?P<alg>RSA|ECC|DSA|ElGamal)\.(?:generate|import_key|construct)\(' }
+  - { id: py-pycryptodome-cipher, files: [py], use: cipher, label: PyCryptodome cipher,
+      pattern: '\b(?P<alg>DES3|DES|ARC4|ARC2|Blowfish)\.new\(' }
+  - { id: py-ssl-version, files: [py], use: protocol, label: ssl protocol,
+      pattern: '\bssl\.(?:PROTOCOL_|TLSVersion\.)(?P<alg>TLSv1(?:_[12])?|SSLv[23])\b' }
+  - { id: py-paramiko, files: [py], use: signature, label: paramiko key,
+      pattern: '\bparamiko\.(?P<alg>RSA|DSS|ECDSA|Ed25519)Key\b' }
+
+  # ----------------------------------------------------------------------- Go
+  - { id: go-asymmetric, files: [go], use: auto, label: Go crypto,
+      pattern: '\b(?P<alg>rsa|ecdsa|ed25519|ecdh|dsa|elliptic)\.(?:Generate\w*|Sign\w*|Verify\w*|Encrypt\w*|Decrypt\w*|P224|P256|P384|P521|X25519)\(' }
+  - { id: go-weak, files: [go], use: auto, label: Go crypto,
+      pattern: '\b(?P<alg>md5|sha1|des|rc4)\.(?:New\w*|Sum\w*)\(' }
+  - { id: go-tls-version, files: [go], use: protocol, label: TLS version,
+      pattern: '\btls\.(?P<alg>VersionTLS1[0-3]|VersionSSL30)\b' }
+
+  # ----------------------------------------------------------------------- C#
+  - { id: cs-create, files: [cs], use: auto, label: .NET cryptography,
+      pattern: '\b(?P<alg>RSA|ECDsa|ECDiffieHellman|DSA|MD5|SHA1|DES|TripleDES|RC2)\.Create\(' }
+  - { id: cs-providers, files: [cs], use: auto, label: .NET cryptography,
+      pattern: '\bnew\s+(?P<alg>RSACryptoServiceProvider|RSACng|ECDsaCng|ECDiffieHellmanCng|DSACryptoServiceProvider|MD5CryptoServiceProvider|SHA1Managed|SHA1CryptoServiceProvider|DESCryptoServiceProvider|TripleDESCryptoServiceProvider|RC2CryptoServiceProvider)\b' }
+  - { id: cs-ssl-protocols, files: [cs], use: protocol, label: SslProtocols,
+      pattern: '\bSslProtocols\.(?P<alg>Ssl2|Ssl3|Tls11|Tls12)\b' }
+  - { id: cs-ssl-protocols-tls10, files: [cs],
+      pattern: '\bSslProtocols\.Tls\b',
+      name: SslProtocols.Tls (TLS 1.0), role: protocol, family: TLS 1.0, pq: vulnerable, classical: weak,
+      note: Deprecated (RFC 8996). }
+  - { id: cs-ecb, files: [cs],
+      pattern: '\bCipherMode\.ECB\b',
+      name: ECB mode, role: encryption, family: ECB mode, pq: safe, classical: weak,
+      note: ECB mode leaks patterns in the plaintext. }
+
+  # --------------------------------------------------------------------- Ruby
+  - { id: rb-pkey, files: [rb], use: keygen, label: OpenSSL::PKey,
+      pattern: '\bOpenSSL::PKey::(?P<alg>RSA|EC|DSA|DH)\b' }
+  - { id: rb-digest, files: [rb], use: digest, label: Digest,
+      pattern: '\bDigest::(?P<alg>MD5|SHA1)\b' }
+  - { id: rb-cipher, files: [rb], use: cipher, label: OpenSSL::Cipher,
+      pattern: '\bOpenSSL::Cipher(?:::Cipher)?\.new\(\s*[''"](?P<alg>[\w-]{1,40})[''"]' }
+
+  # ------------------------------------------------------- Any source language
+  - { id: jose-identifier, use: signature, label: JWT / JOSE algorithm,
+      files: [java, kt, kts, scala, groovy, js, mjs, cjs, ts, mts, cts, tsx, jsx, php, phtml, py, go, cs, rb, json, yml, yaml, properties, env],
+      pattern: '[''"`=:\s](?P<alg>(?:RS|PS)(?:256|384|512)|ES(?:256K?|384|512)|EdDSA)(?:[''"`\s,;]|$)' }
+
+  # ------------------------- Shell, Dockerfiles, CI and container definitions
+  - { id: sh-ssh-keygen, use: signature, label: ssh-keygen,
+      files: [sh, bash, zsh, ps1, yml, yaml, mk, Dockerfile, Makefile, Containerfile],
+      pattern: '\bssh-keygen\b.{0,120}?-t\s+(?P<alg>rsa|dsa|ecdsa|ed25519)\b' }
+  - { id: sh-openssl-gen, use: keygen, label: openssl,
+      files: [sh, bash, zsh, ps1, yml, yaml, mk, Dockerfile, Makefile, Containerfile],
+      pattern: '\bopenssl\s+(?P<alg>genrsa|ecparam|dhparam|gendsa|dsaparam)\b' }
+  - { id: sh-openssl-genpkey, use: keygen, label: openssl genpkey,
+      files: [sh, bash, zsh, ps1, yml, yaml, mk, Dockerfile, Makefile, Containerfile],
+      pattern: '\bopenssl\s+genpkey\b.{0,120}?-algorithm\s+(?P<alg>[\w-]{1,30})' }
+  - { id: sh-openssl-newkey, use: keygen, label: openssl req -newkey,
+      files: [sh, bash, zsh, ps1, yml, yaml, mk, Dockerfile, Makefile, Containerfile],
+      pattern: '-newkey\s+(?P<alg>rsa|ec|dsa|ed25519|ml-?dsa[\w-]*)\b' }
+  - { id: sh-certbot, use: keygen, label: certbot --key-type,
+      files: [sh, bash, zsh, ps1, yml, yaml, mk, Dockerfile, Makefile, Containerfile],
+      pattern: '--key-type[\s=]+(?P<alg>rsa|ecdsa)\b' }
+
+# Crypto libraries, by manifest. Declared use is reported as a note, to show
+# where to look; it is not a finding.
+libraries:
+  package.json: ['@nestjs/jwt', jsonwebtoken, jose, passport-jwt, node-forge, node-rsa, elliptic, crypto-js, tweetnacl, libsodium-wrappers, sodium-native, openpgp, ssh2, jwk-to-pem, jws, '@noble/curves', '@noble/post-quantum', bcrypt, bcryptjs, argon2]
+  pom.xml: [bcprov, bcpkix, bcpqc, jjwt, nimbus-jose-jwt, java-jwt, spring-security-oauth2-jose, spring-security-crypto, tink, jasypt, jsch, sshd-core]
+  build.gradle: [bcprov, bcpkix, bcpqc, jjwt, nimbus-jose-jwt, java-jwt, spring-security-oauth2-jose, spring-security-crypto, tink, jasypt, jsch, sshd-core]
+  build.gradle.kts: [bcprov, bcpkix, bcpqc, jjwt, nimbus-jose-jwt, java-jwt, spring-security-oauth2-jose, spring-security-crypto, tink, jasypt, jsch, sshd-core]
+  composer.json: [phpseclib/phpseclib, firebase/php-jwt, lcobucci/jwt, web-token/jwt-framework, defuse/php-encryption, paragonie/halite, paragonie/sodium_compat, league/oauth2-server, tymon/jwt-auth]
+  requirements.txt: [cryptography, pycryptodome, pycryptodomex, pycrypto, pyjwt, python-jose, authlib, paramiko, pynacl, pyopenssl, rsa, ecdsa, passlib]
+  pyproject.toml: [cryptography, pycryptodome, pycryptodomex, pycrypto, pyjwt, python-jose, authlib, paramiko, pynacl, pyopenssl, ecdsa, passlib]
+  go.mod: [golang.org/x/crypto, github.com/golang-jwt/jwt, github.com/cloudflare/circl, github.com/go-jose/go-jose, github.com/lestrrat-go/jwx]
+  Gemfile: [jwt, rbnacl, bcrypt, net-ssh, openssl]

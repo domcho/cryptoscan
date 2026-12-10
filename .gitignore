@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Tools
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Scan output: reports list weaknesses of real systems. Never commit them.
+*.report.json
+report*.json
+targets*.txt
+reports/
+
+# Editors and local notes
+.idea/
+.vscode/
+.claude/
+CLAUDE.md

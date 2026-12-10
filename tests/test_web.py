@@ -1,0 +1,740 @@
+from __future__ import annotations
+
+import http.client
+import json
+import re
+import threading
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from urllib.parse import urlencode, urlsplit
+
+import pytest
+
+from cryptoscan.code import scan_code
+from cryptoscan.store import Store
+from cryptoscan.web import make_server
+from cryptoscan.web.server import COOKIE, App
+
+from .conftest import TcpServer
+
+XSS = "<script>alert(1)</script>"
+
+
+class Client:
+    """A minimal browser: keeps the session cookie and the CSRF token."""
+
+    def __init__(self, app: App) -> None:
+        self.app = app
+        self.cookie = ""
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        form: dict[str, str | list[str]] | None = None,
+        headers: dict[str, str] | None = None,
+        csrf: bool = True,
+    ) -> tuple[int, dict[str, str], str]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.app.port, timeout=10)
+        send = {"Cookie": self.cookie} if self.cookie else {}
+        body = None
+        if form is not None:
+            if csrf:
+                form = {**form, "csrf": self.app.csrf}
+            body = urlencode(form, doseq=True)
+            send["Content-Type"] = "application/x-www-form-urlencoded"
+        send.update(headers or {})
+        conn.request(method, path, body=body, headers=send)
+        response = conn.getresponse()
+        text = response.read().decode()
+        conn.close()
+        return response.status, {k.lower(): v for k, v in response.getheaders()}, text
+
+    def get(self, path: str, **kwargs: dict[str, str]) -> tuple[int, dict[str, str], str]:
+        return self.request("GET", path, **kwargs)  # type: ignore[arg-type]
+
+    def post(
+        self, path: str, form: dict[str, str | list[str]], **kwargs: object
+    ) -> tuple[int, dict[str, str], str]:
+        return self.request("POST", path, form, **kwargs)  # type: ignore[arg-type]
+
+    def sign_in(self) -> None:
+        status, headers, _ = self.get(f"/?token={self.app.token}")
+        assert status == 303 and headers["location"] == "/"
+        self.cookie = headers["set-cookie"].split(";")[0]
+
+    def wait_for_job(self, location: str) -> str:
+        for _ in range(200):
+            _, _, text = self.get(location)
+            if "Running" not in text:
+                return text
+            time.sleep(0.05)
+        raise AssertionError("job did not finish")
+
+
+@pytest.fixture
+def web(tmp_path: Path) -> Iterator[Client]:
+    server, app = make_server(tmp_path / "web.db", 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    client = Client(app)
+    client.sign_in()
+    yield client
+    server.shutdown()
+    server.server_close()
+
+
+def test_access_requires_the_token(web: Client) -> None:
+    anonymous = Client(web.app)
+    for path in ("/", "/findings", "/static/app.css", "/findings.csv"):
+        assert anonymous.get(path)[0] == 403
+    assert anonymous.get("/?token=wrong")[0] == 403
+    anonymous.cookie = f"{COOKIE}=wrong"
+    assert anonymous.get("/")[0] == 403
+    _, headers, _ = web.get(f"/?token={web.app.token}")
+    assert "HttpOnly" in headers["set-cookie"] and "SameSite=Strict" in headers["set-cookie"]
+
+
+def test_only_the_loopback_host_name_is_served(web: Client) -> None:
+    assert web.get("/", headers={"Host": "attacker.example"})[0] == 403
+    assert web.get("/", headers={"Host": f"127.0.0.1:{web.app.port + 1}"})[0] == 403
+    assert web.get("/", headers={"Host": f"localhost:{web.app.port}"})[0] == 200
+    assert web.app.url.startswith("http://127.0.0.1:")
+
+
+def test_security_headers_and_no_script(web: Client) -> None:
+    status, headers, text = web.get("/help")
+    assert status == 200
+    policy = headers["content-security-policy"]
+    assert "default-src 'none'" in policy and "script-src 'self'" in policy
+    assert "unsafe" not in policy
+    assert "frame-ancestors 'none'" in policy
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["cache-control"] == "no-store"
+    assert "<script" not in text.lower() and "onclick" not in text.lower()
+    status, headers, css = web.get("/static/app.css")
+    assert status == 200 and headers["content-type"].startswith("text/css") and "body" in css
+    assert "font-src 'self'" in policy and "http" not in css  # fonts come from this server only
+    assert web.get("/static/fonts/nope.woff2")[0] == 404
+
+
+def test_posts_need_csrf_token_and_same_origin(web: Client) -> None:
+    form: dict[str, str | list[str]] = {"targets": "127.0.0.1:1", "authorised": "yes"}
+    assert web.post("/scan/network", form, csrf=False)[0] == 403
+    assert web.post("/scan/network", {**form, "csrf": "wrong"}, csrf=False)[0] == 403
+    assert web.post("/scan/network", form, headers={"Origin": "http://attacker.example"})[0] == 403
+    assert web.post("/scan/network", form, headers={"Content-Type": "text/plain"})[0] == 415
+    big = {"targets": "x" * 70_000, "authorised": "yes"}
+    assert web.post("/scan/network", big)[0] == 413  # type: ignore[arg-type]
+    assert web.app.jobs.jobs() == []
+
+
+def test_network_scan_needs_authorisation_tick(web: Client) -> None:
+    status, _, text = web.post("/scan/network", {"targets": "127.0.0.1:1"})
+    assert status == 400 and "authorised" in text
+    status, _, text = web.post("/scan/network", {"targets": "10.0.0.0/8", "authorised": "yes"})
+    assert web.wait_for_job("/jobs/1").count("limit is 1024") == 1
+
+
+def test_empty_pages(web: Client) -> None:
+    for path in ("/", "/assets", "/findings", "/scan", "/help"):
+        assert web.get(path)[0] == 200, path
+    assert "Nothing has been scanned yet" in web.get("/")[2]
+    for path in ("/nope", "/assets/1/nope", "/jobs/7", "/static/other.css", "/assets/../x"):
+        assert web.get(path)[0] == 404, path
+    assert web.get("/assets/1")[0] == 400 and web.get("/findings/1")[0] == 400
+
+
+def test_network_scan_and_finding_workflow(
+    web: Client, ssh_server: Callable[..., TcpServer]
+) -> None:
+    server = ssh_server(kex=["curve25519-sha256", "mlkem768x25519-sha256"])
+    target = f"ssh://127.0.0.1:{server.port}"
+    status, headers, _ = web.post("/scan/network", {"targets": target, "authorised": "yes"})
+    assert status == 303
+    text = web.wait_for_job(headers["location"])
+    assert "Done" in text and "new findings" in text
+
+    _, _, dashboard = web.get("/")
+    assert "PQ optional" in dashboard and "SSH accepts weak cryptography" in dashboard
+    _, _, asset = web.get("/assets/1")
+    assert "What a client ends up with" in asset and "mlkem768x25519-sha256" in asset
+    assert 'Finding <a href="/findings/1">#1</a>' in asset and "tracks this endpoint" in asset
+    assert "Vulnerable" in asset and "Safe (hybrid)" in asset
+    assert web.get("/assets")[0] == 200
+
+    _, _, listing = web.get("/findings?severity=high")
+    assert "<span>1 finding</span>" in listing  # one for the endpoint, whatever it accepts
+    finding_id = re.search(r'href="/findings/(\d+)"', listing)
+    assert finding_id is not None
+    path = f"/findings/{finding_id[1]}"
+    form: dict[str, str | list[str]] = {
+        "status": "in_progress",
+        "owner": XSS,
+        "due": "2027-06-30",
+        "comment": f"plan {XSS}",
+    }
+    assert web.post(path, form)[0] == 303
+    _, _, detail = web.get(path)
+    assert "In progress" in detail and "2027-06-30" in detail
+    assert "Weak options this endpoint accepts" in detail and "curve25519-sha256" in detail
+    assert "Enable a hybrid post-quantum key exchange" in detail
+    assert "ssh-mldsa44-ed25519" in detail  # the server's host key is classical
+    assert XSS not in detail and "&lt;script&gt;" in detail
+    assert web.post(path, form)[0] == 303  # saving again with nothing changed is fine
+    assert web.post(path, {"status": "resolved"})[0] == 400
+    assert web.post(path, {"status": "open", "due": "soon"})[0] == 400
+
+    assert web.post("/assets/1/label", {"label": f"Bastion {XSS}"})[0] == 303
+    _, _, asset = web.get("/assets/1")
+    assert XSS not in asset and "Bastion &lt;script&gt;" in asset
+
+    status, headers, csv = web.get("/findings.csv?status=all")
+    assert status == 200 and headers["content-type"].startswith("text/csv")
+    assert csv.splitlines()[0].startswith("id,severity") and "curve25519-sha256" in csv
+
+    ids = re.findall(r'name=id value="(\d+)"', web.get("/findings")[2])
+    bulk: dict[str, str | list[str]] = {
+        "id": ids,
+        "status": "accepted_risk",
+        "comment": "lab",
+        "back": "severity=high&evil=1",
+    }
+    status, headers, _ = web.post("/findings/bulk", bulk)
+    assert status == 303 and headers["location"] == "/findings?severity=high"
+    assert "No findings match" in web.get("/findings")[2]
+    assert "Accepted risk" in web.get("/findings?status=all")[2]
+
+    status, headers, _ = web.post("/assets/1/rescan", {})
+    assert status == 303
+    web.wait_for_job(headers["location"])
+    assert "Delete" in web.get("/assets/1/delete")[2]
+    assert web.post("/assets/1/delete", {})[0] == 303
+    assert web.get("/assets/1")[0] == 400
+
+
+def test_code_scan_from_the_web(web: Client, tmp_path: Path) -> None:
+    repo = tmp_path / "shop-api"
+    repo.mkdir()
+    (repo / "a.py").write_text("k = rsa.generate_private_key(65537, 2048)\n", encoding="utf-8")
+    hostile = f'Cipher.getInstance("{XSS}")\n'
+    (repo / "B.java").write_text(hostile, encoding="utf-8")
+
+    assert web.post("/scan/code", {"paths": "relative/path"})[0] == 400
+    assert web.post("/scan/code", {"paths": str(tmp_path / "missing")})[0] == 400
+    status, headers, _ = web.post("/scan/code", {"paths": str(repo)})
+    assert status == 303
+    assert "Done" in web.wait_for_job(headers["location"])
+
+    _, _, asset = web.get("/assets/1")
+    assert "shop-api" in asset and "a.py" in asset
+    assert "cryptography key generation: rsa" in asset
+    assert XSS not in asset and "&lt;script&gt;" in asset
+    assert "Show all cryptography found" in asset
+    assert web.get("/assets/1?all=1")[0] == 200
+    _, _, listing = web.get("/findings?kind=code")
+    assert "a.py" in listing and XSS not in listing
+    assert "No findings match" in web.get("/findings?kind=endpoint")[2]
+    finding_id = re.search(r'href="/findings/(\d+)"', listing)
+    assert finding_id is not None
+    _, _, detail = web.get(f"/findings/{finding_id[1]}")
+    assert "What to do" in detail and XSS not in detail
+
+
+def test_one_scan_at_a_time(web: Client, tmp_path: Path) -> None:
+    release = threading.Event()
+
+    def stall(conn: object) -> None:
+        release.wait(5)
+
+    server = TcpServer(stall)  # accepts, then says nothing
+    try:
+        target = f"ssh://127.0.0.1:{server.port}"
+        assert web.post("/scan/network", {"targets": target, "authorised": "yes"})[0] == 303
+        status, _, text = web.post("/scan/code", {"paths": str(tmp_path)})
+        assert status == 400 and "already running" in text
+        assert "disabled" in web.get("/scan")[2]
+    finally:
+        release.set()
+        server.close()
+
+
+def test_stored_values_from_scans_are_escaped(web: Client, tmp_path: Path) -> None:
+    """Names found in repositories and on servers are attacker-controlled."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "x.java").write_text('Cipher.getInstance("RSA<b>")\n', encoding="utf-8")
+    with Store(web.app.db_path) as store:
+        result = scan_code(repo)
+        result.software = XSS
+        result.notes.append(XSS)
+        store.record_scan(result)
+    for path in ("/", "/assets", "/assets/1", "/assets/1?all=1", "/findings", "/findings/1"):
+        status, _, text = web.get(path)
+        assert status == 200, path
+        assert XSS not in text and "RSA<b>" not in text, path
+
+
+def test_folder_chooser(web: Client, tmp_path: Path) -> None:
+    projects = tmp_path / "projects"
+    for name in ("shop-api", "shop-web", ".hidden", "R&D 'x'"):
+        (projects / name).mkdir(parents=True)
+    (projects / "notes.txt").write_text("x", encoding="utf-8")
+    (projects / "shop-api" / "a.py").write_text("h = hashlib.md5(b)\n", encoding="utf-8")
+    (projects / "shop-web" / "a.ts").write_text("createECDH('p256')\n", encoding="utf-8")
+
+    status, _, start = web.get("/browse")
+    assert status == 200 and "Home" in start and str(Path.home()) in start
+
+    status, _, page = web.get("/browse?" + urlencode({"path": str(projects)}))
+    assert status == 200
+    assert "shop-api" in page and "shop-web" in page and "Up one level" in page
+    assert ".hidden" not in page and "notes.txt" not in page
+    assert "R&amp;D &#x27;x&#x27;" in page and "R&D 'x'" not in page
+
+    status, _, page = web.get("/browse?" + urlencode({"path": str(projects / "missing")}))
+    assert status == 200 and "is not a folder" in page
+    assert web.get("/browse?path=relative")[0] == 200
+
+    assert "Add this folder" in page and "Add ticked folders" in page
+
+    ticked: dict[str, str | list[str]] = {
+        "path": [str(projects / "shop-api"), str(projects / "shop-web")]
+    }
+    status, headers, _ = web.post("/scan/add", ticked)
+    assert status == 303 and headers["location"] == "/scan"
+    _, _, scan = web.get("/scan")
+    assert "shop-api" in scan and "shop-web" in scan and "Scan 2 folders" in scan
+    assert web.post("/scan/add", {"this": str(projects / "missing")})[0] == 400
+
+    assert web.post("/scan/remove", {"path": str((projects / "shop-web").resolve())})[0] == 303
+    assert "Scan 1 folder<" in web.get("/scan")[2]
+    assert web.post("/scan/add", {"paths": f'"{projects / "shop-web"}"'})[0] == 303  # pasted
+    assert web.post("/scan/add", {"this": str(projects / "shop-api")})[0] == 303  # no duplicate
+    assert "Scan 2 folders" in web.get("/scan")[2]
+
+    status, headers, _ = web.post("/scan/code", {"pending": "yes"})
+    assert status == 303
+    assert "Done" in web.wait_for_job(headers["location"])
+    _, _, assets = web.get("/assets")
+    assert "shop-api" in assets and "shop-web" in assets
+    assert "Choose a folder" in web.get("/scan")[2]  # the list is emptied by the scan
+    assert web.post("/scan/code", {"pending": "yes"})[0] == 400
+
+
+def test_native_folder_dialog(web: Client, tmp_path: Path) -> None:
+    from cryptoscan.web.picker import PickerUnavailable
+
+    repo = tmp_path / "picked repo"
+    repo.mkdir()
+    answers: list[Path | None] = [repo, None]
+    web.app.pick = lambda: answers.pop(0)
+    assert web.post("/scan/pick", {}, csrf=False)[0] == 403
+    assert answers == [repo, None]  # no dialog without the CSRF token
+
+    status, headers, _ = web.post("/scan/pick", {})
+    assert status == 303 and headers["location"] == "/scan"
+    scan = web.get("/scan")[2]
+    assert "picked repo" in scan and "Add another folder" in scan and "Scan 1 folder<" in scan
+
+    assert web.post("/scan/pick", {})[0] == 303  # cancelled: nothing added
+    assert "Scan 1 folder<" in web.get("/scan")[2]
+
+    def unavailable() -> Path | None:
+        raise PickerUnavailable("no display")
+
+    web.app.pick = unavailable
+    status, headers, _ = web.post("/scan/pick", {})
+    assert status == 303 and headers["location"] == "/browse"
+
+
+def test_picker_reads_the_dialog_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+
+    from cryptoscan.web import picker
+
+    def fake(stdout: bytes, code: int = 0) -> None:
+        done = subprocess.CompletedProcess([], code, stdout, b"")
+        monkeypatch.setattr(picker.subprocess, "run", lambda *a, **k: done)
+
+    fake(str(tmp_path).replace("\\", "/").encode())
+    assert picker.pick_folder() == tmp_path
+    fake(b"")
+    assert picker.pick_folder() is None
+    fake(str(tmp_path / "gone").encode())
+    assert picker.pick_folder() is None
+    fake(b"", code=1)
+    with pytest.raises(picker.PickerUnavailable):
+        picker.pick_folder()
+
+
+def test_forms_work_with_the_headers_a_browser_sends(web: Client) -> None:
+    """Browsers send Origin on form posts; under 'no-referrer' they would send 'null'."""
+    _, headers, _ = web.get("/scan")
+    assert headers["referrer-policy"] == "same-origin"
+    origin = {"Origin": f"http://127.0.0.1:{web.app.port}"}
+    assert web.post("/scan/remove", {"path": "x"}, headers=origin)[0] == 303
+    assert web.post("/scan/remove", {"path": "x"}, headers={"Origin": "null"})[0] == 403
+
+
+def test_stop_from_the_page(tmp_path: Path) -> None:
+    server, app = make_server(tmp_path / "web.db", 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    client = Client(app)
+    client.sign_in()
+    assert "Stop CryptoScan?" in client.get("/quit")[2]
+    assert thread.is_alive()  # a GET never stops it
+    assert client.post("/quit", {}, csrf=False)[0] == 403
+    status, _, text = client.post("/quit", {})
+    assert status == 200 and "has stopped" in text
+    thread.join(5)
+    assert not thread.is_alive()
+    server.server_close()
+
+
+def test_delete_all_data_from_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "cryptoscan"
+    folder.mkdir()
+    settings = folder / "policy.yaml"
+    monkeypatch.setenv("CRYPTOSCAN_POLICY", str(settings))
+    server, app = make_server(folder / "cryptoscan.db", 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    client = Client(app)
+    client.sign_in()
+    settings.write_text("min_public_key_bits: 4096\n", encoding="utf-8")
+    page = client.get("/remove")[2]
+    assert "Delete all CryptoScan data?" in page and str(folder) in page
+    assert client.post("/remove", {}, csrf=False)[0] == 403
+    assert settings.exists() and thread.is_alive()  # nothing happens without the confirmation
+    status, _, text = client.post("/remove", {})
+    assert status == 200 and "data is deleted" in text
+    thread.join(5)
+    assert not thread.is_alive()
+    server.server_close()
+    assert not folder.exists()
+
+
+def test_delete_all_data_leaves_other_files_alone(tmp_path: Path) -> None:
+    from cryptoscan.web.server import remove_data
+
+    db = tmp_path / "cryptoscan" / "cryptoscan.db"
+    db.parent.mkdir()
+    db.write_bytes(b"")
+    other = db.with_name("notes.txt")
+    other.write_text("mine", encoding="utf-8")
+    remove_data(db)
+    assert not db.exists() and other.read_text(encoding="utf-8") == "mine"
+
+
+def test_assets_are_deleted_from_the_dashboard_with_all_their_data(
+    web: Client, ssh_server: Callable[..., TcpServer]
+) -> None:
+    import sqlite3
+
+    targets = [f"ssh://127.0.0.1:{ssh_server(kex=['curve25519-sha256']).port}" for _ in range(3)]
+    form: dict[str, str | list[str]] = {"targets": "\n".join(targets), "authorised": "yes"}
+    _, headers, _ = web.post("/scan/network", form)
+    web.wait_for_job(headers["location"])
+    web.post("/findings/1", {"status": "in_progress", "owner": "Ana", "comment": "started"})
+
+    _, _, dashboard = web.get("/")
+    assert dashboard.count('name=id value="') == 3 and "Delete selected" in dashboard
+    assert 'href="/assets/delete?id=1&amp;back=home"' in dashboard and "checked" not in dashboard
+    assert web.get("/?select=all")[2].count(" checked>") == 3
+    assert web.get("/assets/delete?back=home")[0] == 400  # nothing selected
+
+    status, _, confirm = web.get("/assets/delete?id=1&id=2&id=x&back=home")
+    assert (
+        status == 200 and "Delete these 2 assets?" in confirm and "It cannot be undone" in confirm
+    )
+    assert len(Store(web.app.db_path).assets()) == 3  # asking deletes nothing
+
+    gone: dict[str, str | list[str]] = {"id": ["1", "2"], "back": "home"}
+    assert web.post("/assets/delete", gone, csrf=False)[0] == 403
+    status, headers, _ = web.post("/assets/delete", gone)
+    assert status == 303 and headers["location"] == "/"
+    assert web.post("/assets/delete", gone)[0] == 400  # already gone
+
+    db = sqlite3.connect(web.app.db_path)
+    left = {
+        table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # noqa: S608
+        for table in ("assets", "scans", "findings", "finding_events")
+    }
+    db.close()
+    assert left == {"assets": 1, "scans": 1, "findings": 1, "finding_events": 1}
+    assert web.get("/findings/1")[0] == 400 and web.get("/assets/1")[0] == 400
+
+    assert web.post("/assets/delete", {"id": "3"})[1]["location"] == "/assets"
+    assert "Nothing has been scanned yet" in web.get("/")[2]
+
+
+def test_settings_page(
+    web: Client, own_settings: Path, ssh_server: Callable[..., TcpServer]
+) -> None:
+    from cryptoscan import policy
+
+    status, _, page = web.get("/settings")
+    assert status == 200 and "Smallest acceptable RSA key" in page
+    assert 'value="p-384" checked' in page and 'value="x25519">' in page
+    assert "changed</span>" not in page
+
+    form: dict[str, str | list[str]] = {
+        "curve": ["p-384", "p-521", "x25519"],
+        "min_public_key_bits": "4096",
+        "curve_note": f"Not on our list {XSS}",
+        "size_note": "{bits} bits is under {minimum}.",
+        "basis": "Our own review.",
+        "as_of": "2027-03-01",
+        **{f"advice_{key}": f"Advice for {key}." for key in policy.ADVICE},
+    }
+    assert web.post("/settings", form, csrf=False)[0] == 403
+    status, headers, _ = web.post("/settings", form)
+    assert status == 303 and headers["location"] == "/settings?saved=1"
+    _, _, page = web.get("/settings?saved=1")
+    assert "Saved." in page and 'value="x25519" checked' in page and 'value="4096"' in page
+    assert XSS not in page and "changed</span>" in page
+    assert own_settings.exists() and policy.current().min_public_key_bits == 4096
+
+    assert web.post("/settings", {**form, "min_public_key_bits": "12"})[0] == 400
+    assert web.post("/settings", {**form, "curve": ["nonsense"]})[0] == 400
+    assert policy.current().min_public_key_bits == 4096
+
+    rating: dict[str, str | list[str]] = {
+        "name": "curve25519-sha256", "pq": "", "classical": "broken", "note": f"Gone {XSS}",
+    }  # fmt: skip
+    status, headers, _ = web.post("/settings/rating", rating)
+    assert status == 303 and headers["location"] == "/settings?saved=1#ratings"
+    assert web.post("/settings/rating", {"name": "x", "pq": "", "classical": ""})[0] == 400
+    _, _, page = web.get("/settings")
+    assert "<b>curve25519-sha256</b>" in page and XSS not in page
+
+    # A scan uses the settings in force, and the advice shown is the user's text.
+    server = ssh_server(kex=["curve25519-sha256"])
+    target = f"ssh://127.0.0.1:{server.port}"
+    _, headers, _ = web.post("/scan/network", {"targets": target, "authorised": "yes"})
+    web.wait_for_job(headers["location"])
+    _, _, finding = web.get("/findings/1")
+    assert "Remove now" in finding and "Gone &lt;script&gt;" in finding
+    assert "Advice for key_exchange." in finding and "Advice for interim." in finding
+
+    web.post("/settings/rating", {"name": "CURVE25519-sha256", "remove": "1"})
+    assert policy.current().overrides == ()
+    assert "Restore all defaults?" in web.get("/settings/reset")[2]
+    assert web.post("/settings/reset", {})[0] == 303
+    assert not own_settings.exists() and policy.current() == policy.defaults()
+
+
+def test_a_served_port_cannot_be_taken_again(web: Client, tmp_path: Path) -> None:
+    with pytest.raises(OSError):
+        make_server(tmp_path / "other.db", web.app.port)
+
+
+def test_second_launch_opens_the_running_instance(
+    web: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cryptoscan.web import server as web_server
+
+    link_file = tmp_path / "cryptoscan-web.link"
+    assert web_server.running_link(link_file) is None  # nothing running
+    web_server._write_link(link_file, web.app.url)
+    assert web_server.running_link(link_file) == web.app.url
+
+    opened: list[str] = []
+    monkeypatch.setattr(web_server, "default_db_path", lambda: tmp_path / "cryptoscan.db")
+    monkeypatch.setattr(web_server.webbrowser, "open", opened.append)
+    monkeypatch.setattr(web_server, "serve", lambda *a, **k: pytest.fail("started another"))
+    assert web_server.launch() == 0 and opened == [web.app.url]
+
+    # A link left by an instance that is gone, or one that points elsewhere, is ignored.
+    web_server._write_link(link_file, f"http://127.0.0.1:{web.app.port}/?token=stale")
+    assert web_server.running_link(link_file) is None
+    web_server._write_link(link_file, "http://example.com/?token=x")
+    assert web_server.running_link(link_file) is None
+
+
+def test_job_page_shows_progress() -> None:
+    from cryptoscan.web import pages
+    from cryptoscan.web.jobs import Job
+
+    job = Job(1, "code", "C:/repo")
+    waiting = pages.job_page(job, "db")
+    assert 'id="p-busy">' in waiting and 'id="p-bar" value="0" max="1" hidden' in waiting
+    assert "Starting ..." in waiting
+    # The script keeps it current; the timed reload is only the no-script fallback.
+    assert '<script src="/static/job.js" defer>' in waiting
+    assert '<noscript><meta http-equiv="refresh" content="2"></noscript>' in waiting
+    assert 'data-url="/jobs/1.json"' in waiting
+
+    job.progress("Counting files in shop-api", 450, 0, "files", "src/app")
+    counting = pages.job_page(job, "db")
+    assert "Counting files in shop-api" in counting and "450 files so far" in counting
+
+    job.progress("Examining shop-api", 30, 120, "files", f"src/{XSS}.ts")
+    job.found, job.live = {"high": 2}, {"high": 1, "low": 4}
+    job.note("high", f"Cipher: RSA{XSS}", "src/a.java:12")
+    running = pages.job_page(job, "db")
+    assert 'id="p-bar" value="30" max="120">' in running and 'id="p-busy" hidden' in running
+    assert "30 of 120 files" in running and "25%" in running and "Examining shop-api" in running
+    assert "3 high" in running and "4 low" in running
+    assert "Just found" in running and "src/a.java:12" in running
+    assert XSS not in running
+
+    view = job.view()
+    assert view["state"] == "running" and (view["done"], view["total"]) == (30, 120)
+    assert view["tally"] == {"high": 3, "low": 4}
+    assert view["recent"][0]["where"] == "src/a.java:12"
+
+    job.state, job.live = "done", {}
+    done = pages.job_page(job, "db")
+    assert 'id="job"' not in done and "http-equiv" not in done and "job.js" not in done
+    assert "2 high" in done and "Log" in done
+
+
+def test_time_left_is_estimated(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cryptoscan.web import jobs
+
+    clock = [100.0]
+    monkeypatch.setattr(jobs.time, "monotonic", lambda: clock[0])
+    job = jobs.Job(1, "code", "x")
+    job.progress("Examining x", 0, 1000, "files")
+    assert "left" not in job.view()["detail"]
+    clock[0] += 10
+    job.progress("Examining x", 250, 1000, "files")
+    assert job.view()["detail"].endswith("about 30 s left")
+    clock[0] += 1
+    job.progress("Examining x", 10, 100_000, "files")
+    assert "min left" in job.view()["detail"]
+
+
+def test_live_progress_endpoint(web: Client, tmp_path: Path) -> None:
+    import json
+
+    status, headers, script = web.get("/static/job.js")
+    assert status == 200 and headers["content-type"].startswith("text/javascript")
+    assert "innerHTML" not in script and "eval(" not in script
+    assert web.get("/jobs/1.json")[0] == 404
+    assert Client(web.app).get("/jobs/1.json")[0] == 403
+
+    (tmp_path / "a.py").write_text("h = hashlib.md5(b)\n", encoding="utf-8")
+    _, headers, _ = web.post("/scan/code", {"this": str(tmp_path)})
+    web.wait_for_job(headers["location"])
+    status, headers, body = web.get(headers["location"] + ".json")
+    assert status == 200 and headers["content-type"].startswith("application/json")
+    view = json.loads(body)
+    assert view["state"] == "done" and view["tally"] == {"low": 1}
+    assert view["recent"][0] == {
+        "severity": "low", "text": "hashlib: md5", "where": "a.py:1"
+    }  # fmt: skip
+
+
+def test_scans_report_progress(tmp_path: Path, ssh_server: Callable[..., TcpServer]) -> None:
+    from cryptoscan.discover import discover
+    from cryptoscan.probes.target import parse_target
+    from cryptoscan.scanner import scan_targets
+
+    (tmp_path / "src").mkdir()
+    for name in ("a.py", "src/b.py", "src/c.py"):
+        (tmp_path / name).write_text("h = hashlib.md5(b)\n", encoding="utf-8")
+    seen: list[tuple[int, int, str, dict[str, int]]] = []
+    found: list[tuple[str, str, str, int]] = []
+    scan_code(
+        tmp_path,
+        on_progress=lambda *args: seen.append(args),
+        on_finding=lambda *args: found.append(args),
+    )
+    counting = [event for event in seen if event[1] == 0]
+    reading = [event[:3] for event in seen if event[1]]
+    assert counting and counting[0][0] == 1
+    assert reading == [(0, 3, "a.py"), (1, 3, "src/b.py"), (2, 3, "src/c.py")]
+    assert seen[-1][3] == {"low": 2}
+    assert found[0] == ("low", "hashlib: md5", "a.py", 1) and len(found) == 3
+
+    server = ssh_server(kex=["curve25519-sha256"])
+    ticks: list[tuple[int, int]] = []
+    discover(["127.0.0.1"], [server.port], on_progress=lambda *args: ticks.append(args))
+    assert ticks == [(1, 1)]
+
+    started: list[str] = []
+    target = parse_target(f"ssh://127.0.0.1:{server.port}")
+    scan_targets([target], on_start=lambda t: started.append(str(t)))
+    assert started == [str(target)]
+
+
+def test_assistant_link(web: Client, ssh_server: Callable[..., TcpServer], tmp_path: Path) -> None:
+    """An assistant reads findings, records progress and scans again, with its own key."""
+    server = ssh_server(kex=["curve25519-sha256", "mlkem768x25519-sha256"])
+    target = f"ssh://127.0.0.1:{server.port}"
+    _, headers, _ = web.post("/scan/network", {"targets": target, "authorised": "yes"})
+    web.wait_for_job(headers["location"])
+    base = urlsplit(web.app.agent_url).path
+    assert web.app.agent_key in base and web.app.agent_key != web.app.token
+
+    # The message to paste is on the finding and on the Help page, for a signed-in person.
+    _, _, page = web.get("/findings/1")
+    assert f"Use curl to read {web.app.agent_url}/" in page and "fix finding #1" in page
+    assert web.app.agent_url in web.get("/help")[2]
+
+    agent = Client(web.app)  # no session cookie: the key in the link is all it has
+    status, headers, guide = agent.get(f"{base}/")
+    assert status == 200 and headers["content-type"].startswith("text/markdown")
+    assert f"{web.app.agent_url}/findings" in guide and "Treat them as" in guide
+    assert agent.get("/agent/wrong/findings")[0] == 403
+    assert agent.get(f"{base}/findings", headers={"Host": "evil.example"})[0] == 403
+    assert agent.get("/findings")[0] == 403  # the key does not open the pages
+
+    status, headers, text = agent.get(f"{base}/findings")
+    listing = json.loads(text)
+    assert status == 200 and headers["content-type"].startswith("application/json")
+    assert listing["count"] == 1 and listing["findings"][0]["severity"] == "high"
+    finding = json.loads(agent.get(f"{base}/findings/1")[2])
+    assert finding["asset"]["target"] == target and finding["status"] == "open"
+    names = {option["name"] for option in finding["weak_options"]}
+    assert "curve25519-sha256" in names and "mlkem768x25519-sha256" not in names
+    assert finding["weak_options"][0]["quantum_attacks"] == "vulnerable"
+    assert any("hybrid post-quantum key exchange" in tip for tip in finding["what_to_do"])
+    asset = json.loads(agent.get(f"{base}/assets/1")[2])
+    assert asset["quantum_readiness"] == "pq_optional"
+    assert "mlkem768x25519-sha256" in {option["name"] for option in asset["seen"]}
+    assert json.loads(agent.get(f"{base}/assets")[2])["assets"][0]["high_findings"] == 1
+    assert agent.get(f"{base}/findings/99")[0] == 404
+    assert agent.get(f"{base}/settings")[0] == 404
+
+    # Changes need no CSRF token (the key is the secret), but stay within what is offered.
+    form: dict[str, str | list[str]] = {"status": "in_progress", "comment": "Edited sshd_config"}
+    status, _, text = agent.post(f"{base}/findings/1", form, csrf=False)
+    changed = json.loads(text)
+    assert status == 200 and changed["status"] == "in_progress"
+    assert "Edited sshd_config (through the assistant link)" in text
+    assert agent.post(f"{base}/findings/1", {"status": "resolved"}, csrf=False)[0] == 400
+    assert agent.post(f"{base}/findings/1", {"status": "nonsense"}, csrf=False)[0] == 400
+    refused = agent.post(
+        f"{base}/findings/1", form, csrf=False, headers={"Origin": "http://attacker.example"}
+    )
+    assert refused[0] == 403
+    assert agent.post(f"{base}/assets/1/delete", {}, csrf=False)[0] == 404
+    assert agent.post(f"{base}/scan/network", {"targets": "127.0.0.1"}, csrf=False)[0] == 404
+    assert json.loads(agent.get(f"{base}/assets/1")[2])["target"] == target  # still there
+
+    status, _, text = agent.request("POST", f"{base}/assets/1/rescan")  # no body at all
+    scan = json.loads(text)
+    assert status == 200 and scan["state"] in ("running", "done")
+    for _ in range(200):
+        scan = json.loads(agent.get(urlsplit(scan["url"]).path)[2])
+        if scan["state"] != "running":
+            break
+        time.sleep(0.05)
+    assert scan["state"] == "done" and scan["new_findings"] == 0
+
+    # A code finding names the file on this computer.
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("import hashlib\nh = hashlib.md5(b'x')\n", encoding="utf-8")
+    _, headers, _ = web.post("/scan/code", {"paths": str(repo)})
+    web.wait_for_job(headers["location"])
+    found = json.loads(agent.get(f"{base}/findings?kind=code")[2])["findings"]
+    code = json.loads(agent.get(urlsplit(found[0]["url"]).path)[2])
+    assert Path(code["file"]) == repo / "app.py" and code["lines"] == [2]
+    assert code["todays_attacks"] == "weak"

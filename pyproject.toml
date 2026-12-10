@@ -1,0 +1,80 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cryptoscan"
+dynamic = ["version"]
+description = "Find cryptography that is weak today or vulnerable to quantum attack, in network endpoints and source code."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+authors = [{ name = "The CryptoScan Authors" }]
+keywords = ["post-quantum", "pqc", "cryptography", "tls", "ssh", "scanner"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Information Technology",
+  "Intended Audience :: System Administrators",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Security",
+  "Topic :: Security :: Cryptography",
+  "Typing :: Typed",
+]
+dependencies = [
+  "cryptography>=45",
+  "PyYAML>=6.0.2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8",
+  "ruff>=0.8",
+  "mypy>=1.13",
+  "types-PyYAML",
+]
+# Drives the web interface in an installed Edge or Chrome (tests/test_browser.py).
+browser = ["playwright>=1.49"]
+
+[project.scripts]
+cryptoscan = "cryptoscan.cli:main"
+
+[project.gui-scripts]
+# Starts the web interface without a terminal window (double-click it).
+cryptoscan-web = "cryptoscan.web:launch"
+
+[tool.hatch.version]
+path = "src/cryptoscan/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cryptoscan"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+  "lab: integration tests that need the Docker lab (set CRYPTOSCAN_LAB=1)",
+  "browser: tests that drive a real browser (need the browser extra)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "C4", "SIM", "RUF"]
+ignore = [
+  "S101", # asserts are fine in tests and for internal invariants
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S104", "S105", "S106", "S311"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src/cryptoscan"]

@@ -1,0 +1,44 @@
+# CryptoScan test lab: servers with known cryptographic configurations.
+#
+#   docker compose -f lab/docker-compose.yml up -d --build
+#   CRYPTOSCAN_LAB=1 pytest -m lab
+#   docker compose -f lab/docker-compose.yml down
+#
+# Every port is bound to 127.0.0.1 only. The expected result for each target
+# is asserted in tests/test_lab.py.
+name: cryptoscan-lab
+
+services:
+  ssh-classical:      # OpenSSH 9.2 restricted to classical key exchange
+    build:
+      context: ./ssh
+      args:
+        BASE: "debian:bookworm-slim"
+        KEX: "curve25519-sha256,ecdh-sha2-nistp256,diffie-hellman-group14-sha256"
+    ports: ["127.0.0.1:2201:22"]
+  ssh-default:        # OpenSSH 10: ML-KEM hybrid offered, classical still accepted
+    build: { context: ./ssh, args: { BASE: "debian:trixie-slim" } }
+    ports: ["127.0.0.1:2202:22"]
+  ssh-pq-only:        # OpenSSH 10 restricted to post-quantum hybrids
+    build:
+      context: ./ssh
+      args:
+        BASE: "debian:trixie-slim"
+        KEX: "mlkem768x25519-sha256,sntrup761x25519-sha512"
+    ports: ["127.0.0.1:2203:22"]
+
+  tls-classical:      # OpenSSL 3.0: TLS 1.2 and 1.3, classical groups only
+    build: { context: ./tls, args: { BASE: "debian:bookworm-slim" } }
+    ports: ["127.0.0.1:8441:443"]
+  tls-default:        # OpenSSL 3.5 defaults: X25519MLKEM768 offered, classical accepted
+    build: { context: ./tls, args: { BASE: "debian:trixie-slim" } }
+    ports: ["127.0.0.1:8442:443"]
+  tls-pq-only:        # TLS 1.3 with the ML-KEM hybrid as the only group
+    build:
+      context: ./tls
+      args:
+        BASE: "debian:trixie-slim"
+        PROTOCOLS: "TLSv1.3"
+        CURVES: "X25519MLKEM768"
+        KEY_ALG: "ec -pkeyopt ec_paramgen_curve:P-256"
+    ports: ["127.0.0.1:8443:443"]

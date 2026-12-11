@@ -8,7 +8,7 @@
 # an entry here says `classical: weak` only for reasons that do not depend on advice.
 x-notes:
   small: &small >-
-    Smallest parameter set. After the lattice results of November 2026, advisories prefer the larger sets where the application allows.
+    Smallest parameter set. After the lattice papers of November 2026 the reviewing cryptographers advise the highest security level the application can support; NIST recommends ML-KEM-768 as the default.
 #
 # The key size of RSA/DSA and the curve of EC keys are read from the certificate
 # (probes/tls/certs.py) and rated by the policy.

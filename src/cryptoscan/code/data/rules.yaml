@@ -38,7 +38,8 @@ algorithms:
 
   # JOSE / JWT identifiers
   - { match: '^(RS|PS)(256|384|512)$', kind: sig, family: RSA signature (JWT), pq: vulnerable, classical: ok }
-  - { match: '^ES256K?$', kind: sig, family: ECDSA P-256 signature (JWT), pq: vulnerable, classical: ok, curve: p-256 }
+  - { match: '^ES256K$', kind: sig, family: ECDSA secp256k1 signature (JWT), pq: vulnerable, classical: ok, curve: secp256k1 }
+  - { match: '^ES256$', kind: sig, family: ECDSA P-256 signature (JWT), pq: vulnerable, classical: ok, curve: p-256 }
   - { match: '^ES384$', kind: sig, family: ECDSA P-384 signature (JWT), pq: vulnerable, classical: ok, curve: p-384 }
   - { match: '^ES512$', kind: sig, family: ECDSA P-521 signature (JWT), pq: vulnerable, classical: ok, curve: p-521 }
   - { match: '^EdDSA$', kind: sig, family: EdDSA signature (JWT), pq: vulnerable, classical: ok, curve: ed25519 }
@@ -71,10 +72,12 @@ algorithms:
   - { match: '^(rc2|arc2)', kind: sym, family: RC2, pq: reduced, classical: broken }
   - { match: '^(des-?ede|3des|des3|tripledes|des-ede3)', kind: sym, family: Triple DES, pq: reduced, classical: weak, note: 64-bit block cipher (Sweet32); disallowed by NIST. }
   - { match: '^des($|[^a-z])|^descryptoserviceprovider', kind: sym, family: DES, pq: reduced, classical: broken, note: 56-bit key. }
-  - { match: '^(blowfish|bf($|-)|idea|cast5|seed)', kind: sym, family: Legacy 64-bit block cipher, pq: reduced, classical: weak }
+  - { match: '^(blowfish|bf($|-)|idea|cast5)', kind: sym, family: Legacy 64-bit block cipher, pq: reduced, classical: weak }
+  - { match: '^seed', kind: sym, family: SEED, pq: reduced, classical: weak, note: Legacy cipher with a 128-bit key; retired from current libraries. }
   - { match: '[/_-]ecb', kind: sym, family: ECB mode, pq: safe, classical: weak, note: ECB mode leaks patterns in the plaintext. }
   - { match: '^aes[-_]?128', kind: sym, family: AES-128, pq: reduced, classical: ok, note: "128-bit key; margin reduced by Grover's algorithm, still accepted by NIST." }
-  - { match: '^(aes|chacha|xchacha|camellia|aria|sm4|a(128|192|256)(gcm|cbc))', kind: sym, family: Symmetric cipher, pq: safe, classical: ok }
+  - { match: '^(sm4|a128(gcm|cbc)|(camellia|aria)[-_]?128)', kind: sym, family: Symmetric cipher with a 128-bit key, pq: reduced, classical: ok, note: "128-bit key; margin reduced by Grover's algorithm, still accepted by NIST." }
+  - { match: '^(aes|chacha|xchacha|camellia|aria|a(192|256)(gcm|cbc))', kind: sym, family: Symmetric cipher, pq: safe, classical: ok }
   - { match: '^pbe.*(md5|des|rc2|rc4)', kind: sym, family: Password-based encryption with a legacy cipher or hash, pq: reduced, classical: weak }
   - { match: '^pbe', kind: sym, family: Password-based encryption, pq: safe, classical: ok }
 

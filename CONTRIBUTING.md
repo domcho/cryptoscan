@@ -58,7 +58,8 @@ docker compose -f lab/docker-compose.yml down
   Content-Security-Policy allows no inline script and nothing from elsewhere.
 - Every value shown goes through `e()` in `pages.py`. Add a test with hostile
   input for any new field.
-- Every change is a POST that goes through `Handler._form()`.
+- Every change made from a page is a POST that goes through `Handler._form()`.
+  The assistant link's POSTs are authorised by its key (`Handler._agent_act`).
 - Exercise new forms in `tests/test_browser.py` (`pip install -e ".[dev,browser]"`).
   Scripted requests do not send the headers a browser sends.
 
@@ -104,7 +105,7 @@ from `packaging/cryptoscan.spec`. To publish a release:
 
 1. Set the version in `src/cryptoscan/__init__.py` and move the entries under
    "Unreleased" in `CHANGELOG.md` to that version.
-2. Tag the commit `v<version>` and push the tag. The workflow builds the three
+2. Tag the commit `v<version>` and push the tag. The workflow builds the two
    zips, checks that each app starts, and publishes them with their checksums.
 
 To try a build without publishing, start the workflow by hand ("Run workflow"

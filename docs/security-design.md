@@ -19,11 +19,11 @@ Everything a server sends is untrusted.
 | Threat | Control |
 |---|---|
 | Oversized or endless replies | Hard limits on line, record, message and total handshake size; a deadline per connection; a cap on records per handshake. |
-| Malformed length fields | All parsing goes through bounds-checked readers that raise `ParseError`; lengths are checked against limits before allocation. Parsers have truncation and random-mutation tests. |
+| Malformed length fields | All parsing goes through bounds-checked readers that raise `ParseError`; lengths are checked against limits before allocation. Parsers have truncation tests, and the TLS parsers random-mutation tests. |
 | Malicious certificates | Parsed by `cryptography` (Rust). Only metadata is extracted; unparseable certificates are skipped with a note. |
 | Terminal escape injection via banners, names, certificate subjects | `printable()` reduces all such text to printable ASCII, with a length cap, before it is stored. |
 | Hanging the whole run | One endpoint's failure or timeout is contained in its own result. |
-| Tricking the scanner into trusting something | There is nothing to trust: no certificate validation result is used, no data is sent, no session is completed. |
+| Tricking the scanner into trusting something | There is nothing to trust: no certificate validation result is used, no application data is sent, no session is completed. |
 
 ### The scanner harms the systems it scans
 
@@ -40,7 +40,8 @@ Everything a server sends is untrusted.
 CryptoScan is not a general port scanner. It accepts single endpoints and small
 networks (at most 1024 addresses per run), tries only a short list of ports on
 each address, and caps the endpoints scanned per run. The web interface asks
-for confirmation of authorisation before each network scan.
+for confirmation of authorisation before scanning new targets; scanning a
+known asset again does not ask.
 
 ### A hostile repository attacks the scanner
 
@@ -63,10 +64,11 @@ access is restricted to the person who started it.
 | Threat | Control |
 |---|---|
 | Access from the network | It binds to 127.0.0.1. There is no option to bind elsewhere. |
-| Another user of the same computer | A random token, printed at start, is needed to open it. Signing in sets an `HttpOnly`, `SameSite=Strict` session cookie holding a different random value. Every request without it is refused, except the style sheet and fonts, which hold nothing private and are needed by the page that says so. The token lasts until the program stops. |
+| Another user of the same computer | A random token, printed at start, is needed to open it. Signing in sets an `HttpOnly`, `SameSite=Strict` session cookie holding a different random value. Every request without it is refused, except the style sheet and fonts, which hold nothing private and are needed by the page that says so, and the assistant link (below). The token lasts until the program stops. |
 | Another program on the same computer receives the cookie | A browser sends a cookie to every port of 127.0.0.1, and treats those ports as one site. So the pages are under a random path (`/s/<random>/`) and the cookie is limited to that path: the browser sends it to no address that somebody else could know to ask for. The cookie is not the token, so it cannot be turned back into a link. |
 | Another user reads the link from the browser's command line | On Linux the arguments of a program are visible to every user. The link CryptoScan gives to a browser works once and for two minutes. The lasting link is only printed in the terminal and kept in a file readable by its owner; a second start of the launcher uses it to ask the running CryptoScan for a link that works once. |
-| A web page you visit sends requests to it (CSRF) | Changes are POSTs that need a CSRF token; a foreign `Origin` is refused; the cookie is `SameSite=Strict`. |
+| A web page you visit sends requests to it (CSRF) | Changes made from a page are POSTs that need a CSRF token; a foreign `Origin` is refused; the cookie is `SameSite=Strict`. |
+| The assistant link (`/agent/<key>/`) | It needs no cookie, so that a command-line assistant can use it: a random key of its own in the path, new at every start and shown only to the signed-in user, stands in for it. Through it an assistant can read assets and findings, record progress on a finding and scan a known asset again; it cannot add targets, delete anything or change settings. A foreign `Origin` is refused. |
 | DNS rebinding | Requests whose `Host` is not the loopback address and port are refused. |
 | Script injection through scanned data | Every value is HTML-escaped. The Content-Security-Policy (`default-src 'none'; script-src 'self'`) blocks inline script and script from elsewhere. The one script file (scan progress, the waiting state of a button, and a call that says a page is open) writes text only, never HTML. |
 | Clickjacking | `frame-ancestors 'none'` and `X-Frame-Options: DENY`. |

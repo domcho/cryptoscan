@@ -6,8 +6,24 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- SSH: a server that does not offer strict key exchange is reported as open
+  to the Terrapin attack (CVE-2023-48795) on the ciphers it affects.
+
 ### Changed
 
+- `cryptography` 49 or later is required; earlier versions cannot do the
+  ML-KEM key exchange the TLS scan uses.
+
+- Ratings reviewed against the primary sources (10 December 2026). HMAC-MD5
+  (SSH and TLS) and the TLS group secp192r1 are now `weak`, not `broken`:
+  neither has a practical attack. In code, `ES256K` is reported as secp256k1,
+  SEED is no longer called a 64-bit block cipher, and SM4, `A128GCM`,
+  Camellia-128 and ARIA-128 are rated as 128-bit keys.
+- The notes on flagged curves and key sizes name the sources that give the
+  advice.
+- Documentation brought in line with the program.
 - A finding marked as an accepted risk or a false positive is opened again
   when a scan finds a weak option the endpoint did not accept before.
 - A scan that some connections did not answer is reported as incomplete, and
@@ -46,8 +62,8 @@ All notable changes are recorded here. The format follows
   user out; selecting 50 or more assets works; error pages shown before
   sign-in do not say where the data is kept; stalled connections time out.
 - Command line: output redirected to a file on Windows no longer fails on
-  file names outside the ANSI code page; a targets file saved as UTF-16 or
-  with a byte order mark is handled; `--timeout nan` is refused.
+  file names outside the ANSI code page; a targets file with a UTF-8 byte order
+  mark is read, and one saved as UTF-16 is refused with a clear message; `--timeout nan` is refused.
 
 ## [0.1.0] - 2026-12-10
 

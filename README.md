@@ -10,8 +10,8 @@ computer will break most of the public-key cryptography in use. CryptoScan
 rates everything it finds against both kinds of threat:
 
 - **Today's attacks:** broken and weak algorithms, modes and protocol versions
-  (MD5, SHA-1, RC4, CBC, TLS 1.0), short keys, and whatever current advisories
-  flag. The defaults follow the advice published up to December 2026,
+  (MD5, SHA-1, RC4, CBC, TLS 1.0), short keys, SSH servers open to the Terrapin
+  attack, and whatever current advisories flag. The defaults follow the advice published up to December 2026,
   including the advisories that followed AI-assisted discoveries in
   cryptography. When the advice moves again, you change the ratings on the
   Settings page; no new version is needed.
@@ -36,8 +36,7 @@ still accept a weak one from everyone else. CryptoScan lists everything a
 server accepts, not only what it prefers.
 
 > **Status: alpha.** Everything described here works and is tested, the
-> network probes against servers with known configurations. It has not yet
-> been used widely; check results that matter.
+> network probes against servers with known configurations.
 
 ## Get it
 
@@ -53,7 +52,7 @@ first time you start it. The steps below include that.
 1. Download **CryptoScan-Windows.zip** from the
    [latest release](../../releases/latest).
 2. Right-click the zip, choose **Extract All**, and open the `CryptoScan`
-   folder it makes. Keep the folder anywhere you like.
+   folder inside the one it makes. Keep the folder anywhere you like.
 3. Double-click **CryptoScan**. The first time, Windows shows "Windows
    protected your PC": click **More info**, then **Run anyway**.
 
@@ -142,16 +141,16 @@ of it, and closing the tab does not stop it.
 Everything can be done from the browser. Start scans from the **Scan** page:
 type hosts or a network, or press **Choose a folder** to pick code folders in
 your system's usual folder window. Then work through the results under
-**Assets** and **Findings**. **Stop CryptoScan** at the foot of each page ends
-it immediately. The interface listens on your own computer only (127.0.0.1) and cannot be exposed
+**Assets** and **Findings**. **Stop CryptoScan** at the foot of the sidebar
+stops it, after asking you to confirm. The interface listens on your own computer only (127.0.0.1) and cannot be exposed
 to the network.
 
 ### Fix findings with an AI assistant
 
 A coding assistant that runs on your computer, such as Claude Code, can read
 the findings and help you fix them. Open a finding (or the **Help** page), copy
-the message shown under **Fix it with an AI assistant** and paste it to the
-assistant. It reads like this:
+the message shown under the heading about fixing with an AI assistant and
+paste it to the assistant. It reads like this:
 
 ```text
 Use curl to read http://127.0.0.1:8765/agent/<key>/ and follow what it says. Then help me fix finding #3.
@@ -200,12 +199,12 @@ tls://shop.example:443
   Key exchange
     #  Algorithm                              Seen in                     Quantum        Classical  Severity
     1  X25519MLKEM768  [ML-KEM-768 + X25519]  TLS 1.3 key exchange group  safe (hybrid)  ok         -
-    2  x25519                                 TLS 1.3 key exchange group  VULNERABLE     ok         HIGH
-    3  secp256r1  [ECDH P-256]                TLS 1.3 key exchange group  VULNERABLE     ok         HIGH
+    2  x25519                                 TLS 1.3 key exchange group  VULNERABLE     weak       HIGH
+    3  secp256r1  [ECDH P-256]                TLS 1.3 key exchange group  VULNERABLE     weak       HIGH
 
   Authentication
     -  rsa_pss_rsae_sha256  [RSA-PSS]         TLS 1.3 handshake signature  VULNERABLE    ok         MEDIUM
-    -  RSA 2048  [RSA]                        X.509 leaf public key        VULNERABLE    ok         MEDIUM
+    -  RSA 2048  [RSA]                        X.509 leaf public key        VULNERABLE    weak       MEDIUM
 ```
 
 ## Scan code
@@ -284,7 +283,8 @@ For each endpoint, every accepted algorithm with its role, where it was seen,
 and two independent ratings:
 
 - **Today's attacks** (the `Classical` column on the command line): `ok`,
-  `weak` or `broken`. Covers broken hashes and ciphers (MD5, SHA-1, RC4, CBC),
+  `weak` or `broken` (`unknown` for a name that is not in the catalogue).
+  Covers broken hashes and ciphers (MD5, SHA-1, RC4, CBC),
   old protocol versions, and the keys and curves that current advisories call
   too small. By default that means RSA and DH below 3072 bits and every
   elliptic curve except P-384 and P-521; see
@@ -298,7 +298,7 @@ Severity follows the role, because urgency does:
 
 | Severity | When |
 |---|---|
-| High | Anything broken by today's attacks. Also quantum-vulnerable **key exchange**: traffic recorded today can be decrypted once a quantum computer exists. |
+| High | Anything broken by today's attacks. Also quantum-vulnerable **key exchange**, and protocol versions that cannot negotiate a post-quantum one (TLS 1.2 and earlier): traffic recorded today can be decrypted once a quantum computer exists. |
 | Medium | Quantum-vulnerable **authentication** (certificates, host keys, handshake signatures). Only exploitable once a quantum computer exists. Also public-key use in code whose purpose is not known. |
 | Low | Weak against today's attacks, or not in the catalogue and needing review. |
 | Info | Reduced symmetric margin. |
@@ -314,6 +314,7 @@ later):
 | `classical_only` | No post-quantum key exchange is offered. All traffic can be recorded now and decrypted later. |
 | `pq_optional` | Post-quantum key exchange is offered, but classical is still accepted. Older clients, and anyone forcing a downgrade, get vulnerable crypto. |
 | `pq_enforced` | Only post-quantum or hybrid key exchange is accepted. |
+| `unknown` | The key exchange could not be assessed. |
 
 The JSON report carries the same data, plus certificate details and a stable
 `key` per finding for tracking across scans.
@@ -328,7 +329,7 @@ The JSON report carries the same data, plus certificate details and a stable
   until the server refuses. To read the certificate on TLS 1.3 it completes
   the key exchange (including ML-KEM hybrids) and decrypts the server's reply.
   Typically 15 to 50 short connections per endpoint.
-- **Mail (STARTTLS)**: CryptoScan sends the two or three commands that ask an
+- **Mail (STARTTLS)**: CryptoScan sends the one or two commands that ask an
   SMTP, IMAP or POP3 server to start TLS, then scans as for TLS.
 - **Networks**: one plain connection per address and port to see what is
   open. Only the listed ports are tried; CryptoScan is not a general port scanner.

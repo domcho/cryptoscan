@@ -1193,7 +1193,9 @@ def settings_page(
         "as a scan shows it (for example <code>mlkem768x25519-sha256</code> or "
         "<code>X25519MLKEM768</code>), or the family shown beside it (for example "
         "<code>ML-KEM-768 + X25519</code>) to cover every algorithm of that family. Your rating "
-        "replaces CryptoScan's, including for algorithms it does not know.</p>"
+        "replaces CryptoScan's, including for algorithms it does not know. A TLS 1.2 cipher "
+        "suite is rated by its parts: name the part (for example <code>ECDHE</code>), not the "
+        "suite.</p>"
         + (
             table(["Algorithm", "Today's attacks", "Quantum attacks", "Note", ""], rows)
             if rows
@@ -1261,7 +1263,7 @@ def help_page(db: str, prompt: str = "", mode: str = "terminal") -> str:
         "<h2>What CryptoScan looks for</h2>"
         "<p>CryptoScan finds weak cryptography in your systems and code, and rates each "
         "algorithm in two ways.</p><ul>"
-        "<li><b>Today's attacks</b>: broken (for example MD5, RC4, SSL 3), or weak: too "
+        "<li><b>Today's attacks</b>: broken (for example RC4, DES, SSL 3), or weak: too "
         "small, outdated, or advised against by current security advisories. The Settings page "
         "holds what the advisories say, so you can keep it up to date.</li>"
         "<li><b>Quantum attacks</b>: a large quantum computer will break the public-key "
@@ -1278,8 +1280,9 @@ def help_page(db: str, prompt: str = "", mode: str = "terminal") -> str:
             [
                 [
                     severity_badge("high"),
-                    "Vulnerable <b>key exchange</b>: traffic recorded today "
-                    "can be decrypted later. Also anything broken by today's computers.",
+                    "Vulnerable <b>key exchange</b>, and TLS 1.2 or earlier, which cannot use a "
+                    "post-quantum one: traffic recorded today can be decrypted later. Also "
+                    "anything broken by today's computers.",
                 ],
                 [
                     severity_badge("medium"),
@@ -1308,7 +1311,7 @@ def help_page(db: str, prompt: str = "", mode: str = "terminal") -> str:
         "<p>CryptoScan has no window of its own: this browser tab is all of it, and closing "
         f"the tab does not stop it. {back}</p><ul>"
         f"<li>{stops}</li>"
-        "<li><b>Stop CryptoScan</b> in the sidebar ends it immediately. Do that before "
+        "<li><b>Stop CryptoScan</b> in the sidebar stops it, after asking. Do that before "
         "replacing CryptoScan with a newer version.</li></ul>"
         "<h2>Limits</h2><ul>"
         "<li>Network scans perform handshakes only. They never log in.</li>"

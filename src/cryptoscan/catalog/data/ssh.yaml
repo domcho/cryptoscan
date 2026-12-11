@@ -21,6 +21,22 @@ markers:
   - kex-strict-s-v00@openssh.com
   - kex-strict-c-v00@openssh.com
 
+# A weakness that depends on what else the server offers. Terrapin
+# (CVE-2023-48795) lets someone in the path of a connection delete its first
+# encrypted messages. It needs a cipher from `ciphers`, or one from
+# `ciphers_with_mac` together with a MAC matching `mac`, on a server that does
+# not offer `marker` (strict key exchange, the fix). Such a cipher is rated
+# `classical: weak` and gets the note. Patterns must match the whole name.
+strict_kex:
+  marker: kex-strict-s-v00@openssh.com
+  ciphers: ['chacha20-poly1305@openssh[.]com']
+  ciphers_with_mac: ['.+-cbc(@.+)?']
+  mac: '.+-etm@openssh[.]com'
+  note: >-
+    Open to the Terrapin attack (CVE-2023-48795): the server does not offer strict
+    key exchange. Update the SSH server (OpenSSH 9.6 or later has the fix), or
+    remove this cipher until then.
+
 key_exchange:
   - name: mlkem768x25519-sha256
     pq: hybrid
@@ -337,8 +353,9 @@ integrity:
     family: HMAC-SHA-1 (truncated)
   - pattern: 'hmac-md5(-96)?(-etm@openssh\.com)?'
     pq: safe
-    classical: broken
+    classical: weak
     family: HMAC-MD5
+    note: MD5 collisions do not break HMAC, but HMAC-MD5 is deprecated (RFC 6151) and off by default in current servers.
   - pattern: 'hmac-ripemd160(-etm)?(@openssh\.com)?'
     pq: safe
     classical: weak

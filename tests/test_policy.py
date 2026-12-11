@@ -49,7 +49,7 @@ def test_defaults_follow_the_december_2026_advisories() -> None:
         assert groups[name].classical is WEAK and groups[name].note, name
     for name in ("secp384r1", "secp521r1", "ffdhe3072", "X25519MLKEM768", "MLKEM512"):
         assert groups[name].classical is OK, name
-    assert "larger sets" in groups["MLKEM512"].note
+    assert "highest security level" in groups["MLKEM512"].note
     schemes = {n: rules.rate(n, r).classical for n, r in catalog.signature_schemes.values()}
     assert schemes["ed25519"] is WEAK and schemes["ecdsa_secp256r1_sha256"] is WEAK
     assert schemes["ecdsa_secp384r1_sha384"] is OK and schemes["rsa_pss_rsae_sha256"] is OK

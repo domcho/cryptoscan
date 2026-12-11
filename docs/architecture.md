@@ -4,7 +4,7 @@
 hosts, networks ──> discover ──> scanner ──> probe (ssh | tls | starttls) ─┐
                                                 └── net (Dialer)           ├─> classify ──> EndpointResult
 folders ──────────> code scanner (rules + artefact detectors) ─────────────┘       ▲              │
-                                                                     catalog, rules (YAML)        │
+                                                                     catalog, rules, policy (YAML)│
                                                              report (text, JSON) <────────────────┤
                                                    store (SQLite) <── CLI and web interface <─────┘
 ```
@@ -13,14 +13,16 @@ folders ──────────> code scanner (rules + artefact detectors
 |---|---|
 | `probes/target.py` | Parse and validate `[scheme://]host[:port]`. |
 | `probes/net.py` | `Dialer` (resolve once, pace, count, budget) and `Connection` (deadline, bounded reads). |
-| `probes/detect.py` | Decide SSH or TLS for a target given without a scheme on an unknown port. |
+| `probes/detect.py` | Decide SSH, SMTP, IMAP, POP3 or TLS from the server's greeting, for a target given without a scheme on an unknown port. |
 | `probes/ssh.py` | Read the banner and KEXINIT; one connection. |
 | `probes/tls/wire.py` | Build ClientHello bytes; parse ServerHello, HelloRetryRequest, Certificate, ServerKeyExchange. |
 | `probes/tls/probe.py` | Enumeration strategy and assembly of the result. |
 | `probes/tls/handshake13.py` | TLS 1.3 key exchange and decryption of the server's first flight, to read its certificate. |
 | `probes/tls/certs.py` | Certificate metadata and classification. |
 | `catalog/` | Load and validate the algorithm catalogue. |
+| `policy.py`, `policy.yaml` | The judgements that follow advice (accepted curves, smallest key size, single-algorithm ratings, recommendation texts); every rating passes through it. |
 | `classify.py` | Rating + role → severity; endpoint verdict. |
+| `models.py` | The data types shared by probes, classification, reports and the store. |
 | `scanner.py` | Run probes over targets, a few endpoints at a time. |
 | `report.py`, `cli.py` | JSON and text output; command line. |
 | `store.py`, `tracking_cli.py` | SQLite tracking of assets, scans and findings; the commands that read and update it. |
@@ -32,6 +34,9 @@ folders ──────────> code scanner (rules + artefact detectors
 | `web/server.py` | Local HTTP server: access control, routing, forms. |
 | `web/pages.py`, `web/static/` | HTML, styling, and one small script that updates scan progress and tells CryptoScan a page is open. |
 | `web/jobs.py` | Scans started from the web interface, one at a time, in a background thread. |
+| `web/agent.py` | The assistant link: what an AI assistant can read and do, and the guide it is given. |
+| `web/picker.py` | The system's folder dialog, run as a child process. |
+| `web/macapp.py` | The Dock presence of the Mac app (reopen and quit). |
 
 A probe is a function `(Target, Dialer, Catalog) -> EndpointResult`, listed in
 `probes.PROBES`. Probes never raise for network or protocol problems; they
@@ -41,8 +46,8 @@ return a result with `error` set, or partial results with a note.
 
 RFC 4253 has both sides send `SSH_MSG_KEXINIT` straight after the version
 banner, unencrypted. It contains ordered name-lists of every key exchange,
-host key, cipher and MAC algorithm the server supports. CryptoScan reads it and
-disconnects.
+host key, cipher and MAC algorithm the server supports. CryptoScan sends its own
+identification line, reads the server's banner and KEXINIT, and disconnects.
 
 In SSH the *client's* order decides: the first algorithm in the client's list
 that the server also supports is used. So the catalogue holds the preference

@@ -134,7 +134,7 @@ def build_parser() -> argparse.ArgumentParser:
         "serve",
         help="open the web interface on this computer",
         description="Start the web interface. It listens on this computer only "
-        "(127.0.0.1) and is opened with a one-time link printed at start.",
+        "(127.0.0.1) and is opened with a link printed at start, which works until it stops.",
     )
     serve.add_argument(
         "--port", type=int, default=8765, metavar="N", help="port to listen on (default: 8765)"

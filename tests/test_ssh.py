@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 import pytest
 
-from cryptoscan.models import PQStatus, Role, Severity, Verdict
+from cryptoscan.models import ClassicalStatus, PQStatus, Role, Severity, Verdict
 from cryptoscan.probes.net import ParseError
 from cryptoscan.probes.ssh import parse_kexinit
 from cryptoscan.probes.target import Target
@@ -130,3 +130,40 @@ def test_parse_kexinit_bounds() -> None:
     many = bytes([20]) + bytes(16) + ssh_name_list(["x"] * 1000)
     with pytest.raises(ParseError):
         parse_kexinit(many + ssh_name_list([]) * 9)
+
+
+def test_terrapin_is_flagged_only_without_strict_key_exchange(
+    ssh_server: Callable[..., TcpServer],
+) -> None:
+    ciphers = [
+        "chacha20-poly1305@openssh.com",
+        "aes256-ctr",
+        "aes256-cbc",
+        "aes256-gcm@openssh.com",
+    ]
+    etm, plain = ["hmac-sha2-256-etm@openssh.com"], ["hmac-sha2-256"]
+
+    def rated(kex: list[str], macs: list[str]) -> dict[str, tuple[ClassicalStatus, str]]:
+        result = scan(ssh_server(kex=kex, ciphers=ciphers, macs=macs))
+        return {
+            o.name: (o.classical, o.note) for o in result.observations if o.role is Role.ENCRYPTION
+        }
+
+    open_ = rated(["curve25519-sha256"], etm)
+    assert open_["chacha20-poly1305@openssh.com"][0] is ClassicalStatus.WEAK
+    assert "CVE-2023-48795" in open_["chacha20-poly1305@openssh.com"][1]
+    assert "CVE-2023-48795" in open_["aes256-cbc"][1]  # CBC with an encrypt-then-MAC MAC
+    assert open_["aes256-ctr"] == (ClassicalStatus.OK, "")
+    assert open_["aes256-gcm@openssh.com"] == (ClassicalStatus.OK, "")
+
+    no_etm = rated(["curve25519-sha256"], plain)
+    assert "CVE-2023-48795" in no_etm["chacha20-poly1305@openssh.com"][1]
+    assert "CVE-2023-48795" not in no_etm["aes256-cbc"][1]
+
+    fixed = rated(["curve25519-sha256", "kex-strict-s-v00@openssh.com"], etm)
+    assert fixed["chacha20-poly1305@openssh.com"] == (ClassicalStatus.OK, "")
+    assert "CVE-2023-48795" not in fixed["aes256-cbc"][1]
+    kex = scan(ssh_server(kex=["curve25519-sha256", "kex-strict-s-v00@openssh.com"]))
+    assert [o.name for o in kex.observations if o.role is Role.KEY_EXCHANGE] == [
+        "curve25519-sha256"
+    ]

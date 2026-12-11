@@ -7,7 +7,9 @@ malformed catalogue fails loudly rather than silently mis-classifying.
 
 from __future__ import annotations
 
+import dataclasses
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from functools import lru_cache
 from importlib import resources
@@ -48,6 +50,15 @@ class ClientProfile:
     id: str
     label: str
     key_exchange: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _StrictKex:
+    marker: str
+    ciphers: tuple[re.Pattern[str], ...]
+    ciphers_with_mac: tuple[re.Pattern[str], ...]
+    mac: re.Pattern[str]
+    note: str
 
 
 @dataclass(frozen=True)
@@ -140,6 +151,22 @@ class Catalog:
             self._ssh_exact[role] = exact
             self._ssh_patterns[role] = patterns
 
+        self._strict_kex: _StrictKex | None = None
+        strict = data.get("strict_kex")
+        if strict is not None:
+            try:
+                self._strict_kex = _StrictKex(
+                    marker=str(strict["marker"]),
+                    ciphers=tuple(re.compile(p) for p in strict["ciphers"]),
+                    ciphers_with_mac=tuple(re.compile(p) for p in strict["ciphers_with_mac"]),
+                    mac=re.compile(strict["mac"]),
+                    note=" ".join(str(strict["note"]).split()),
+                )
+            except (KeyError, TypeError) as exc:
+                raise CatalogError(f"ssh.yaml strict_kex: missing or malformed {exc}") from exc
+            except re.error as exc:
+                raise CatalogError(f"ssh.yaml strict_kex: bad pattern ({exc})") from exc
+
         profiles = []
         for i, entry in enumerate(data.get("client_profiles", [])):
             try:
@@ -159,6 +186,26 @@ class Catalog:
             if pattern.fullmatch(name):
                 return rating
         return None
+
+    def ssh_cipher(
+        self, name: str, key_exchange: Collection[str], macs: Collection[str]
+    ) -> Rating | None:
+        """Classify an SSH cipher, given what else the server offers (see ``strict_kex``)."""
+        rating = self.ssh(Role.ENCRYPTION, name)
+        rule = self._strict_kex
+        if rating is None or rule is None or rule.marker in key_exchange:
+            return rating
+        exposed = any(p.fullmatch(name) for p in rule.ciphers) or (
+            any(p.fullmatch(name) for p in rule.ciphers_with_mac)
+            and any(rule.mac.fullmatch(mac) for mac in macs)
+        )
+        if not exposed:
+            return rating
+        classical = rating.classical
+        if classical is ClassicalStatus.OK:
+            classical = ClassicalStatus.WEAK
+        note = f"{rating.note} {rule.note}".strip()
+        return dataclasses.replace(rating, classical=classical, note=note)
 
     # -- TLS ---------------------------------------------------------------
 

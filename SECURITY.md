@@ -34,11 +34,11 @@ is a correctness bug with security impact: please report it, publicly is fine.
 - **Bounded input.** Every read from the network has a size limit and a
   deadline; parsers are bounds-checked and fuzzed in the test suite.
 - **No trust decisions.** Certificates are inspected, never trusted, and no
-  data is sent over any connection that is established.
+  application data is sent over any connection that is established.
 - **Explicit targets.** CryptoScan contacts only the hosts and networks it is
   given, at a limited rate, with a per-endpoint connection budget and a cap on
   the number of targets per run. Given a small network (for example a /24), it
-  tries a short fixed list of ports on each address with one plain TCP
+  tries a short list of ports (15 unless you change it) on each address with one plain TCP
   connection, up to 1024 addresses; it never chooses addresses itself.
 - **Untrusted text is sanitised** before it reaches a terminal or a report.
 - **No telemetry.** CryptoScan makes no network connections other than to targets.

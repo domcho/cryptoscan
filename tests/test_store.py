@@ -65,7 +65,7 @@ def test_an_endpoint_is_one_finding_however_many_weak_options(store: Store) -> N
     items = finding["details"]["items"]
     assert finding["context"] == "5 weak options" and len(items) == 5
     assert finding["severity"] == "high" and items[0]["severity"] == "high"
-    assert items[-1]["name"] == "ssh-ed25519"  # medium: least severe, listed last
+    assert items[-1]["name"] == "hmac-md5"  # low (deprecated, not broken): listed last
     assert finding["classical"] == "broken" and finding["pq"] == "vulnerable"
     assert set(finding["issues"]) == {
         "quantum-vulnerable", "classically-broken", "classically-weak"

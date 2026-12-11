@@ -123,9 +123,11 @@ def _classify(result: EndpointResult, kexinit: KexInit, catalog: Catalog) -> Non
             if role is Role.KEY_EXCHANGE and name in catalog.ssh_markers:
                 continue
             rank += 1
-            result.observations.append(
-                observe(role, name, context, catalog.ssh(role, name), preference=rank)
-            )
+            if role is Role.ENCRYPTION:
+                rating = catalog.ssh_cipher(name, kexinit.key_exchange, kexinit.integrity)
+            else:
+                rating = catalog.ssh(role, name)
+            result.observations.append(observe(role, name, context, rating, preference=rank))
 
     kex = {o.name: o.pq for o in result.observations if o.role is Role.KEY_EXCHANGE}
     result.verdict = key_exchange_verdict(kex.values())

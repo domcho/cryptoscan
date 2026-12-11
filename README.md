@@ -35,6 +35,8 @@ real exposure: a server that offers its strongest option to modern clients may
 still accept a weak one from everyone else. CryptoScan lists everything a
 server accepts, not only what it prefers.
 
+![The CryptoScan dashboard: findings by severity and the most urgent ones](docs/screenshot.png)
+
 > **Status: alpha.** Everything described here works and is tested, the
 > network probes against servers with known configurations.
 
@@ -368,6 +370,11 @@ libraries, and lab targets.
 See [CONTRIBUTING.md](CONTRIBUTING.md). The most valuable contributions are
 catalogue entries and lab targets. To report a vulnerability in CryptoScan
 itself, see [SECURITY.md](SECURITY.md).
+
+## Author
+
+CryptoScan is written by Dominic Chorafakis, co-authored with Anthropic's
+Claude Fable 5.2.
 
 ## Licence
 

@@ -145,7 +145,7 @@ def test_folder_button_pressed_twice_opens_one_dialog(
     app.pick = slow_dialog
     page.goto(app.url)  # type: ignore[attr-defined]
     page.click("nav >> text=Scan")  # type: ignore[attr-defined]
-    box = page.locator('form[action="/scan/pick"] button').bounding_box()  # type: ignore[attr-defined]
+    box = page.locator('form[action$="/scan/pick"] button').bounding_box()  # type: ignore[attr-defined]
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
     # Real mouse presses: the page cannot be read while the dialog holds its answer
     # back, so the button's "Opening the folder window ..." state is not asserted here.

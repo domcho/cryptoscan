@@ -75,11 +75,13 @@ algorithms:
   - { match: '[/_-]ecb', kind: sym, family: ECB mode, pq: safe, classical: weak, note: ECB mode leaks patterns in the plaintext. }
   - { match: '^aes[-_]?128', kind: sym, family: AES-128, pq: reduced, classical: ok, note: "128-bit key; margin reduced by Grover's algorithm, still accepted by NIST." }
   - { match: '^(aes|chacha|xchacha|camellia|aria|sm4|a(128|192|256)(gcm|cbc))', kind: sym, family: Symmetric cipher, pq: safe, classical: ok }
+  - { match: '^pbe.*(md5|des|rc2|rc4)', kind: sym, family: Password-based encryption with a legacy cipher or hash, pq: reduced, classical: weak }
   - { match: '^pbe', kind: sym, family: Password-based encryption, pq: safe, classical: ok }
 
   # Hashes and MACs
   - { match: '(^|[^a-z])md[245]($|[^a-z0-9])|^md5', kind: hash, family: MD5, pq: safe, classical: weak, note: 'Collisions are practical. Acceptable only for non-security checksums.' }
-  - { match: '(^|[^a-z0-9])sha-?1($|[^0-9])|^sha1', kind: hash, family: SHA-1, pq: safe, classical: weak, note: Collisions are practical; disallowed for signatures. }
+  - { match: '(^|[^a-z0-9])sha-?1($|[^0-9])|^sha1|^sha$', kind: hash, family: SHA-1, pq: safe, classical: weak, note: Collisions are practical; disallowed for signatures. }
+  - { match: '^(crc|adler|xxh|fnv|murmur|joaat)', kind: hash, family: Checksum (not cryptographic), pq: safe, classical: ok }
   - { match: 'sha|blake|ripemd|whirlpool|sm3|shake|keccak|hmac|poly1305|cmac|gmac|pbkdf|scrypt|argon|bcrypt', kind: hash, family: Hash or MAC, pq: safe, classical: ok }
 
 rules:
@@ -214,8 +216,10 @@ rules:
   # ----------------------------------------------------------------------- Go
   - { id: go-asymmetric, files: [go], use: auto, label: Go crypto,
       pattern: '\b(?P<alg>rsa|ecdsa|ed25519|ecdh|dsa|elliptic)\.(?:Generate\w*|Sign\w*|Verify\w*|Encrypt\w*|Decrypt\w*|P224|P256|P384|P521|X25519)\(' }
+  - { id: go-3des, files: [go], use: auto, label: Go crypto,
+      pattern: '\bdes\.New(?P<alg>TripleDES)Cipher\(' }
   - { id: go-weak, files: [go], use: auto, label: Go crypto,
-      pattern: '\b(?P<alg>md5|sha1|des|rc4)\.(?:New\w*|Sum\w*)\(' }
+      pattern: '\b(?P<alg>md5|sha1|des|rc4)\.(?!NewTripleDES)(?:New\w*|Sum\w*)\(' }
   - { id: go-tls-version, files: [go], use: protocol, label: TLS version,
       pattern: '\btls\.(?P<alg>VersionTLS1[0-3]|VersionSSL30)\b' }
 

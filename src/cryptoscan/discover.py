@@ -10,6 +10,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
+import threading
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from itertools import count
@@ -26,7 +27,7 @@ _RANGE = re.compile(r"(\d{1,3}\.\d{1,3}\.\d{1,3})\.(\d{1,3})-(\d{1,3})")
 def is_network(text: str) -> bool:
     """True if ``text`` names several addresses rather than one endpoint."""
     text = text.strip()
-    return bool(_RANGE.fullmatch(text)) or ("/" in text and "://" not in text)
+    return bool(_RANGE.fullmatch(text)) or ("/" in text.rstrip("/") and "://" not in text)
 
 
 def expand_network(text: str, max_hosts: int = DEFAULT_MAX_HOSTS) -> list[str]:
@@ -89,6 +90,7 @@ def discover(
     """Return a target for every (host, port) that accepts a TCP connection."""
     pairs = [(host, port) for host in hosts for port in ports]
     checked = count(1)
+    progress = threading.Lock()  # keeps the counts in order across the workers
 
     def check(pair: tuple[str, int]) -> Target | None:
         host, port = pair
@@ -98,7 +100,8 @@ def discover(
             return None
         finally:
             if on_progress is not None:
-                on_progress(next(checked), len(pairs))
+                with progress:
+                    on_progress(next(checked), len(pairs))
         target = parse_target(f"[{host}]:{port}" if ":" in host else f"{host}:{port}")
         if on_open is not None:
             on_open(target)

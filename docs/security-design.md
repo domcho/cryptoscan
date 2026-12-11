@@ -49,11 +49,11 @@ Everything in a scanned folder is untrusted.
 | Threat | Control |
 |---|---|
 | Code execution | Files are read as text only. Nothing is executed, imported, built, installed or resolved; no build tool or package manager is invoked. |
-| Reading outside the folder | Symbolic links to files and directories are not followed. |
+| Reading outside the folder | Symbolic links and Windows junctions to files and directories are not followed. |
 | Exhausting time or memory | Limits on file size, line length and file count; dependency and build folders are skipped. |
 | Regular expression blow-up | Rules are single-line patterns without nested quantifiers (enforced by a test) and long lines are skipped. |
 | Leaking secrets into reports | Only the matched API token and line numbers are stored, never the line. Private keys are examined only for algorithm and size, and no key material is kept. |
-| Markup or escape injection via file names and strings | Captured text is reduced to printable ASCII, and the web interface escapes every value. |
+| Markup or escape injection via file names and strings | Text captured from a file is reduced to printable ASCII where it is taken and again where findings are collected. File and folder names keep their letters, in any language; control characters, characters that reorder text and bytes that are not text become `?`. The web interface escapes every value. |
 
 ### The web interface is attacked
 
@@ -63,18 +63,24 @@ access is restricted to the person who started it.
 | Threat | Control |
 |---|---|
 | Access from the network | It binds to 127.0.0.1. There is no option to bind elsewhere. |
-| Another user of the same computer | A random token, printed at start, is needed to open it. It becomes an `HttpOnly`, `SameSite=Strict` session cookie; every request without it is refused. The token lasts until the program stops. |
+| Another user of the same computer | A random token, printed at start, is needed to open it. Signing in sets an `HttpOnly`, `SameSite=Strict` session cookie holding a different random value. Every request without it is refused, except the style sheet and fonts, which hold nothing private and are needed by the page that says so. The token lasts until the program stops. |
+| Another program on the same computer receives the cookie | A browser sends a cookie to every port of 127.0.0.1, and treats those ports as one site. So the pages are under a random path (`/s/<random>/`) and the cookie is limited to that path: the browser sends it to no address that somebody else could know to ask for. The cookie is not the token, so it cannot be turned back into a link. |
+| Another user reads the link from the browser's command line | On Linux the arguments of a program are visible to every user. The link CryptoScan gives to a browser works once and for two minutes. The lasting link is only printed in the terminal and kept in a file readable by its owner; a second start of the launcher uses it to ask the running CryptoScan for a link that works once. |
 | A web page you visit sends requests to it (CSRF) | Changes are POSTs that need a CSRF token; a foreign `Origin` is refused; the cookie is `SameSite=Strict`. |
 | DNS rebinding | Requests whose `Host` is not the loopback address and port are refused. |
-| Script injection through scanned data | Every value is HTML-escaped. The Content-Security-Policy (`default-src 'none'; script-src 'self'`) blocks inline script and script from elsewhere. The one script file, which updates scan progress, writes text only, never HTML. |
+| Script injection through scanned data | Every value is HTML-escaped. The Content-Security-Policy (`default-src 'none'; script-src 'self'`) blocks inline script and script from elsewhere. The one script file (scan progress, the waiting state of a button, and a call that says a page is open) writes text only, never HTML. |
 | Clickjacking | `frame-ancestors 'none'` and `X-Frame-Options: DENY`. |
 | Oversized or malformed requests | Form bodies are capped at 64 KiB and must be URL-encoded. |
 | Token in logs | The access log is disabled. |
 | Folder dialog | The native dialog runs as a child process with a fixed script and no input from the request; it is opened only by a POST with the CSRF token. |
 | Folder chooser reveals the file system | It lists folder names only, never files or contents, and only to the signed-in session. |
 
-The link with the token appears in your terminal and browser history. Anyone
-who can read those can use it while CryptoScan is running. It is served over
+The link with the token appears in your terminal, and the address of the pages
+in your browser history. Anyone who can read the terminal can use the link
+while CryptoScan is running; the address alone opens nothing without the
+cookie. A link given to a browser can still be used by whoever reads it from
+the process list before the browser does; the browser is then refused, which
+shows as a tab that is not connected. It is served over
 plain HTTP, which is acceptable only because it never leaves the loopback
 interface.
 

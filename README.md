@@ -71,7 +71,9 @@ CryptoScan opens in your browser.
    the app: click **Done**. Open **System Settings**, **Privacy & Security**,
    scroll down to "CryptoScan was blocked", click **Open Anyway** and confirm.
 
-CryptoScan opens in your browser. It has no window or Dock icon of its own.
+CryptoScan opens in your browser. It has no window of its own, but it sits in
+the Dock while it runs: click its icon to open it again, and quit it there.
+Quit during a scan does not stop it at once: it opens a page that asks first.
 
 ### If the download is blocked, or you prefer a terminal
 
@@ -93,6 +95,15 @@ Each release lists the SHA-256 checksum of its files in `SHA256SUMS.txt`.
 Compare with `certutil -hashfile CryptoScan-Windows.zip SHA256` on Windows or
 `shasum -a 256 CryptoScan-Mac.zip` on a Mac.
 
+### Update it
+
+1. Stop the one that is running: press **Stop CryptoScan** at the foot of the
+   sidebar, or on a Mac quit it in the Dock. A copy that is still running
+   keeps the old program in use, and on a Mac the new one then fails to open
+   (error -47).
+2. Delete the old `CryptoScan` folder (Windows) or app (Mac), and download the
+   new one as above. Your findings and settings are kept.
+
 ### Remove it
 
 1. In CryptoScan, open **Settings** and press **Delete all CryptoScan data**
@@ -111,14 +122,28 @@ data is the folder `%LOCALAPPDATA%\cryptoscan` on Windows,
 
 ### Web interface
 
-Start CryptoScan as above. Starting it a second time opens the one that is
-already running.
+Start CryptoScan as above. It has no window of its own: the browser tab is all
+of it, and closing the tab does not stop it.
+
+- **To come back to it**, start CryptoScan again (on a Mac, clicking its Dock
+  icon does the same): it opens a new tab on the one that is already running. A tab that CryptoScan did not open itself (an
+  old tab, a typed address) is refused and tells you to do this.
+- **On a Mac** it stays in the Dock until you quit it there or press **Stop
+  CryptoScan**. It does not stop by itself: the Dock icon shows that it is
+  running.
+- **On Windows** nothing shows that it is running, so it stops by itself about
+  an hour after its last tab is closed, unless a scan is running. A tab that
+  the browser has put to sleep counts as closed: if you come back to one and it
+  says CryptoScan has stopped, start CryptoScan again.
+- Started with `cryptoscan serve` in a terminal, it runs until you stop it,
+  and the way back is the link it printed. `cryptoscan-web` behaves as the
+  Windows app does.
 
 Everything can be done from the browser. Start scans from the **Scan** page:
 type hosts or a network, or press **Choose a folder** to pick code folders in
 your system's usual folder window. Then work through the results under
 **Assets** and **Findings**. **Stop CryptoScan** at the foot of each page ends
-it. The interface listens on your own computer only (127.0.0.1) and cannot be exposed
+it immediately. The interface listens on your own computer only (127.0.0.1) and cannot be exposed
 to the network.
 
 ### Fix findings with an AI assistant

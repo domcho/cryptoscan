@@ -38,12 +38,12 @@ def describe_certificate(der: bytes, position: int) -> dict[str, Any] | None:
             "key_bits": None,
             "curve": None,
         }
-    except ValueError:
+    except Exception:  # the library raises several unrelated types on hostile input
         return None
 
     try:
         key = cert.public_key()
-    except (UnsupportedAlgorithm, ValueError):
+    except (UnsupportedAlgorithm, ValueError, TypeError):
         return info  # e.g. a post-quantum key this library version cannot load
     if isinstance(key, ec.EllipticCurvePublicKey):
         info["curve"] = key.curve.name

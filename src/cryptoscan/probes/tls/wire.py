@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 
-from cryptoscan.probes.net import Connection, ParseError
+from cryptoscan.probes.net import Connection, ParseError, ProbeError
 
 TLS10, TLS11, TLS12, TLS13 = 0x0301, 0x0302, 0x0303, 0x0304
 
@@ -208,6 +208,20 @@ def read_server_reply(
     Certificate and ServerKeyExchange messages are captured too.
     ``key_exchange_of`` maps a cipher suite id to its key exchange name.
     """
+    reply = ServerReply(ReplyKind.NO_REPLY)
+    try:
+        return _read_server_reply(conn, reply, key_exchange_of)
+    except ProbeError:
+        # Whatever goes wrong after a ServerHello does not undo the choice it made.
+        if reply.kind is ReplyKind.SERVER_HELLO:
+            return reply
+        raise
+
+
+def _read_server_reply(
+    conn: Connection, found: ServerReply, key_exchange_of: Callable[[int], str] | None
+) -> ServerReply:
+    """As ``read_server_reply``; a ServerHello is copied into ``found`` as soon as it is read."""
     reply: ServerReply | None = None
     pending = b""
     total = 0
@@ -254,6 +268,8 @@ def read_server_reply(
                 )
                 if done:
                     return reply
+                found.__dict__.update(reply.__dict__)
+                reply = found
             elif msg_type == _CERTIFICATE:
                 reply.certificates = parse_certificate_list(body)
             elif msg_type == _SERVER_KEY_EXCHANGE:

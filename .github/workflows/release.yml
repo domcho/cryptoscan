@@ -39,6 +39,9 @@ jobs:
       # Never compile cryptography here: a copy built against the runner's
       # OpenSSL does not load once packaged.
       - run: pip install . -r packaging/requirements.txt --only-binary cryptography
+      - name: Check that the tag is the version in the code
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "v$(python -c 'import cryptoscan; print(cryptoscan.__version__)')" = "$GITHUB_REF_NAME"
       - run: pyinstaller --noconfirm packaging/cryptoscan.spec
       - name: Check that the app starts and contains everything it needs
         run: |

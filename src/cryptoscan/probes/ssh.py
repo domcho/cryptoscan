@@ -95,6 +95,7 @@ def scan_ssh(target: Target, dialer: Dialer, catalog: Catalog) -> EndpointResult
     try:
         result.address = dialer.resolve()
         with dialer.connect() as conn:
+            result.address = dialer.address
             # Some servers wait for the client's identification before sending theirs.
             conn.send(f"SSH-2.0-CryptoScan_{__version__}\r\n".encode("ascii"))
             result.software = read_banner(conn)

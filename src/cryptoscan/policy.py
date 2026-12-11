@@ -135,6 +135,15 @@ class Policy:
         """Apply the policy to a catalogue rating of the algorithm called ``name``."""
         # A hybrid is safe if either half holds, so its classical half is not judged.
         judged = rating.pq is PQStatus.VULNERABLE and rating.classical is ClassicalStatus.OK
+        # An override by exact name wins over one for the whole family, and one
+        # that states the classical rating replaces the curve and size judgement.
+        wanted = (name.lower(), rating.family.lower())
+        override = next(
+            (o for want in wanted if want for o in self.overrides if o.name.lower() == want),
+            None,
+        )
+        if override is not None and override.classical:
+            judged = False
         if judged and rating.curve and canonical_curve(rating.curve) not in self.accepted_curves:
             rating = dataclasses.replace(
                 rating, classical=ClassicalStatus.WEAK, note=_joined(self.curve_note, rating.note)
@@ -144,17 +153,13 @@ class Policy:
             rating = dataclasses.replace(
                 rating, classical=ClassicalStatus.WEAK, note=_joined(note, rating.note)
             )
-        if self.overrides:
-            wanted = {name.lower(), rating.family.lower()} - {""}
-            for override in self.overrides:
-                if override.name.lower() in wanted:
-                    rating = dataclasses.replace(
-                        rating,
-                        pq=override.pq or rating.pq,
-                        classical=override.classical or rating.classical,
-                        note=override.note or rating.note,
-                    )
-                    break
+        if override is not None:
+            rating = dataclasses.replace(
+                rating,
+                pq=override.pq or rating.pq,
+                classical=override.classical or rating.classical,
+                note=override.note or rating.note,
+            )
         return rating
 
     def to_dict(self) -> dict[str, Any]:

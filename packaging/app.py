@@ -11,7 +11,11 @@ import sys
 
 
 def self_test() -> int:
-    """Start the interface on a spare port, fetch a page and a bundled file, and stop."""
+    """Start the interface on a spare port, fetch a page and a bundled file, and stop.
+
+    The Mac app also needs Tk for its event loop (``cryptoscan.web.macapp``):
+    without it the app starts, but cannot be opened a second time.
+    """
     import http.client
     import tempfile
     import threading
@@ -21,12 +25,22 @@ def self_test() -> int:
     from cryptoscan.web.picker import emit
     from cryptoscan.web.server import COOKIE, HOST
 
+    if sys.platform == "darwin" and getattr(sys, "frozen", False):
+        from cryptoscan.web import macapp
+
+        if not macapp.available():
+            return 1
+        import tkinter
+
+        tkinter.Tcl()  # raises if Tcl was not bundled whole
+
     with tempfile.TemporaryDirectory() as folder:
         server, app = make_server(Path(folder) / "self-test.db", 0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            cookie = {"Cookie": f"{COOKIE}={app.token}"}
-            for path in ("/", "/help", "/settings", "/static/app.css", "/static/job.js"):
+            cookie = {"Cookie": f"{COOKIE}={app.session}"}
+            pages = [app.base + path for path in ("/", "/help", "/settings", "/static/job.js")]
+            for path in [*pages, "/static/app.css"]:
                 connection = http.client.HTTPConnection(HOST, app.port, timeout=10)
                 connection.request("GET", path, headers=cookie)
                 response = connection.getresponse()

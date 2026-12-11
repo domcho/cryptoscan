@@ -14,8 +14,6 @@ from PyInstaller.utils.hooks import collect_data_files
 import cryptoscan
 
 excludes = ["pytest", "mypy", "ruff", "playwright", "pip", "setuptools"]
-if sys.platform == "darwin":
-    excludes.append("tkinter")  # the Mac folder dialog is the system's own, not Tk's
 
 analysis = Analysis(
     ["app.py"],
@@ -40,9 +38,9 @@ if sys.platform == "darwin":
         bundle_identifier="org.cryptoscan.app",
         version=cryptoscan.__version__,
         info_plist={
-            # No Dock icon or menu bar: the browser is the interface, and the app would
-            # otherwise sit in the Dock looking unresponsive.
-            "LSUIElement": True,
+            # In the Dock while it runs, so that it can be seen and quit. Tk gives it
+            # the event loop an app needs for that (cryptoscan/web/macapp.py).
+            "LSUIElement": False,
             "NSHighResolutionCapable": True,
         },
     )

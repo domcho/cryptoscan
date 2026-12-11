@@ -190,10 +190,10 @@ def layout(
     )
     # A page with a script updates itself; the timed reload is only for browsers without it.
     meta = f'<meta http-equiv="refresh" content="{int(refresh)}">' if refresh else ""
-    if script:
-        meta = (f"<noscript>{meta}</noscript>" if meta else "") + (
-            f'<script src="{e(script)}" defer></script>'
-        )
+    if script and meta:
+        meta = f"<noscript>{meta}</noscript>"
+    # On every page: it tells CryptoScan the page is open (see ``static/job.js``).
+    meta += '<script src="/static/job.js" defer></script>'
     return (
         "<!doctype html><html lang=en><head><meta charset=utf-8>"
         '<meta name=viewport content="width=device-width, initial-scale=1">'
@@ -203,7 +203,8 @@ def layout(
         "<div class=side-foot><span class=local>Runs on this computer only</span>"
         f'<a class=stop href="/quit" aria-label="Stop CryptoScan">{icon("stop")}'
         "<span>Stop CryptoScan</span></a></div></aside>"
-        f"<div class=page><main>{body}</main>"
+        '<div class=page><main><p id=gone class="notice bad" hidden>CryptoScan has stopped. '
+        f"Start it again to continue.</p>{body}</main>"
         f"<footer><span>CryptoScan {e(__version__)}</span>"
         f"<span>Data: {e(db)}</span></footer></div></body></html>"
     )
@@ -1010,7 +1011,7 @@ def scan_page(
         ]
         recent = "<h2>Recent scans</h2>" + table(["", "Type", "What", "State", "Started"], rows)
     body = f"<h1>Scan</h1>{notice}<div class=cards>{network}{code}</div>{recent}"
-    return layout("Scan", body, active="scan", db=db, script="/static/job.js")
+    return layout("Scan", body, active="scan", db=db)
 
 
 def _tally(found: dict[str, int]) -> str:
@@ -1232,7 +1233,28 @@ def confirm_reset(csrf: str, db: str) -> str:
     return layout("Restore defaults", body, active="settings", db=db)
 
 
-def help_page(db: str, prompt: str = "") -> str:
+# How CryptoScan was started decides what is true about coming back to it and
+# about when it stops: (the way back, what is said of stopping).
+_RUNNING = {
+    "dock": (
+        "To come back to it, click its icon in the Dock or start CryptoScan again.",
+        "It stays in the Dock until you quit it there. It does not stop by itself.",
+    ),
+    "nothing": (
+        "To come back to it, start CryptoScan again.",
+        "Nothing else shows that it is running, so it stops by itself about an hour after "
+        "its last tab is closed, unless a scan is running. A tab that the browser has put "
+        "to sleep counts as closed.",
+    ),
+    "terminal": (
+        "To come back to it, open the link shown in the terminal that started it.",
+        "It runs until you stop it: it does not stop by itself.",
+    ),
+}
+
+
+def help_page(db: str, prompt: str = "", mode: str = "terminal") -> str:
+    back, stops = _RUNNING[mode]
     verdict_rows = [[badge(text, tone), e(meaning)] for text, tone, meaning in _VERDICTS.values()]
     body = (
         "<h1>Help</h1>"
@@ -1282,7 +1304,13 @@ def help_page(db: str, prompt: str = "") -> str:
             if prompt
             else ""
         )
-        + "<h2>Limits</h2><ul>"
+        + "<h2>Starting and stopping</h2>"
+        "<p>CryptoScan has no window of its own: this browser tab is all of it, and closing "
+        f"the tab does not stop it. {back}</p><ul>"
+        f"<li>{stops}</li>"
+        "<li><b>Stop CryptoScan</b> in the sidebar ends it immediately. Do that before "
+        "replacing CryptoScan with a newer version.</li></ul>"
+        "<h2>Limits</h2><ul>"
         "<li>Network scans perform handshakes only. They never log in.</li>"
         "<li>Code scanning matches patterns line by line. It shows where cryptography is "
         "named, not every way it is reached, and it can flag lines that are not a security "
@@ -1337,10 +1365,16 @@ def browse_page(
     return layout("Choose folders", "".join(parts), active="scan", db=db)
 
 
-def quit_page(csrf: str, db: str) -> str:
+def quit_page(csrf: str, db: str, *, running: bool = False) -> str:
+    warning = (
+        '<p class="notice bad">A scan is running. Stopping now cuts it short: wait for it '
+        "to finish, or scan again later.</p>"
+        if running
+        else ""
+    )
     body = (
         "<h1>Stop CryptoScan?</h1><p>The web interface closes. Your findings are kept; start "
-        "CryptoScan again to continue.</p>"
+        f"CryptoScan again to continue.</p>{warning}"
         f'<form method=post action="/quit" class=actions>{_csrf(csrf)}'
         '<button class=danger>Stop</button> <a class="button quiet" href="/">Cancel</a></form>'
     )
@@ -1369,6 +1403,19 @@ def _last_page(title: str, text: str) -> str:
         '<meta name=viewport content="width=device-width, initial-scale=1">'
         '<link rel=stylesheet href="/static/app.css"></head><body class=solo>'
         f"<main><h1>{e(title)}</h1>{text}</main></body></html>"
+    )
+
+
+def signed_out_page() -> str:
+    """For a tab CryptoScan did not open itself: an old tab, a bookmark, a typed address."""
+    return _last_page(
+        "This tab is not connected to CryptoScan",
+        "<p>CryptoScan only answers the browser tab that it opens itself, so that nothing "
+        "else on this computer can read your findings.</p>"
+        "<p><b>Start CryptoScan again</b>, the same way you started it before. It opens a "
+        "connected tab, and nothing is lost. You can close this tab.</p>"
+        '<p class="muted small">Started from a terminal? Use the link that '
+        "<code>cryptoscan serve</code> printed.</p>",
     )
 
 

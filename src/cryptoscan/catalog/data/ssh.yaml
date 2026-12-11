@@ -138,6 +138,15 @@ key_exchange:
     classical: ok
     family: RSA key transport, 2048-bit
     bits: 2048
+  - pattern: 'gss-group1-sha1-.+'
+    pq: vulnerable
+    classical: broken
+    family: GSS-API key exchange over finite-field DH, 1024-bit
+  - pattern: 'gss-(group14|gex)-sha1-.+'
+    pq: vulnerable
+    classical: weak
+    family: GSS-API key exchange over finite-field DH
+    note: Key derivation uses SHA-1.
   - pattern: 'gss-.+'
     pq: vulnerable
     classical: ok
@@ -234,6 +243,15 @@ host_key:
     classical: ok
     family: Ed25519 (certificate)
     curve: ed25519
+  - name: x509v3-ssh-dss
+    pq: vulnerable
+    classical: broken
+    family: DSA, 1024-bit (X.509 certificate)
+  - name: x509v3-ssh-rsa
+    pq: vulnerable
+    classical: weak
+    family: RSA (X.509 certificate)
+    note: Signature uses SHA-1.
   - pattern: 'x509v3-.+'
     pq: vulnerable
     classical: ok

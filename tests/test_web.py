@@ -22,11 +22,19 @@ XSS = "<script>alert(1)</script>"
 
 
 class Client:
-    """A minimal browser: keeps the session cookie and the CSRF token."""
+    """A minimal browser: keeps the session cookie and the CSRF token.
+
+    Signed in, it asks for pages under the session's path, as a browser following
+    the links of a page would, and shows links and redirects without that path.
+    ``raw`` sends the path as given and returns the answer untouched.
+    """
+
+    ROOT = ("/static/app.css", "/static/fonts/", "/agent/", "/?token=", "/?open=", "/link?")
 
     def __init__(self, app: App) -> None:
         self.app = app
         self.cookie = ""
+        self.base = ""
 
     def request(
         self,
@@ -35,7 +43,10 @@ class Client:
         form: dict[str, str | list[str]] | None = None,
         headers: dict[str, str] | None = None,
         csrf: bool = True,
+        raw: bool = False,
     ) -> tuple[int, dict[str, str], str]:
+        if not raw and not path.startswith(self.ROOT):
+            path = self.base + path
         conn = http.client.HTTPConnection("127.0.0.1", self.app.port, timeout=10)
         send = {"Cookie": self.cookie} if self.cookie else {}
         body = None
@@ -49,7 +60,12 @@ class Client:
         response = conn.getresponse()
         text = response.read().decode()
         conn.close()
-        return response.status, {k.lower(): v for k, v in response.getheaders()}, text
+        got = {k.lower(): v for k, v in response.getheaders()}
+        if self.base and not raw:
+            text = text.replace(self.base, "")
+            if "location" in got:
+                got["location"] = got["location"].removeprefix(self.base)
+        return response.status, got, text
 
     def get(self, path: str, **kwargs: dict[str, str]) -> tuple[int, dict[str, str], str]:
         return self.request("GET", path, **kwargs)  # type: ignore[arg-type]
@@ -61,8 +77,9 @@ class Client:
 
     def sign_in(self) -> None:
         status, headers, _ = self.get(f"/?token={self.app.token}")
-        assert status == 303 and headers["location"] == "/"
+        assert status == 303 and headers["location"] == self.app.base + "/"
         self.cookie = headers["set-cookie"].split(";")[0]
+        self.base = self.app.base
 
     def wait_for_job(self, location: str) -> str:
         for _ in range(200):
@@ -87,13 +104,91 @@ def web(tmp_path: Path) -> Iterator[Client]:
 
 def test_access_requires_the_token(web: Client) -> None:
     anonymous = Client(web.app)
-    for path in ("/", "/findings", "/static/app.css", "/findings.csv"):
+    for path in ("/", "/findings", "/findings.csv", "/static/job.js"):
         assert anonymous.get(path)[0] == 403
     assert anonymous.get("/?token=wrong")[0] == 403
+    # A tab CryptoScan did not open (an old tab, a typed address) is told what to do, on
+    # a page that is styled and links nowhere: the style sheet and fonts are not private.
+    for path in ("/", "/?token=wrong"):
+        page = anonymous.get(path)[2]
+        assert "This tab is not connected to CryptoScan" in page
+        assert "Start CryptoScan again" in page and "body class=solo" in page
+        assert "<nav" not in page and "<script" not in page and "Data:" not in page
+    assert anonymous.get("/static/app.css")[0] == 200
+    import http.client
+
+    connection = http.client.HTTPConnection("127.0.0.1", web.app.port, timeout=5)
+    connection.request("GET", "/static/fonts/geist.woff2")
+    assert connection.getresponse().status == 200
+    connection.close()
     anonymous.cookie = f"{COOKIE}=wrong"
     assert anonymous.get("/")[0] == 403
     _, headers, _ = web.get(f"/?token={web.app.token}")
     assert "HttpOnly" in headers["set-cookie"] and "SameSite=Strict" in headers["set-cookie"]
+
+
+def test_the_cookie_is_not_sent_to_other_programs_on_this_computer(web: Client) -> None:
+    """A browser sends a cookie to every port of 127.0.0.1, whoever listens there.
+
+    So the cookie is limited to a path only this run knows, the pages are under
+    that path, and neither the cookie nor the path is the token of the link.
+    """
+    app = web.app
+    _, headers, _ = web.get(f"/?token={app.token}")
+    name, _, value = headers["set-cookie"].split(";")[0].partition("=")
+    assert name == COOKIE and value == app.session and value != app.token
+    assert f"Path={app.base}/;" in headers["set-cookie"]
+    assert app.base.startswith("/s/") and len(app.base) > 30
+    assert app.token not in app.base and app.session not in app.base
+
+    # The cookie alone opens nothing at the root, where a browser would not send it.
+    for path in ("/", "/findings", "/findings.csv", "/alive", "/static/job.js", "/s/", "/s/x/"):
+        assert web.get(path, raw=True)[0] == 403, path
+    # The path alone opens nothing either, and the token is not accepted as a cookie.
+    assert Client(app).get(app.base + "/")[0] == 403
+    old = Client(app)
+    old.cookie = f"{COOKIE}={app.token}"
+    assert old.get(app.base + "/")[0] == 403
+
+    # Every link, form and script of a page, and every redirect, stays under the path.
+    for path in ("/", "/findings", "/scan", "/settings", "/help", "/quit", "/nothing-here"):
+        page = web.get(app.base + path, raw=True)[2]
+        links = re.findall(r'(?:href|action|src|data-url)="(/[^"]*)"', page)
+        assert links, path
+        for link in links:
+            assert link.startswith((app.base + "/", "/static/app.css")), (path, link)
+    status, headers, _ = web.post(app.base + "/settings/reset", {}, raw=True)
+    assert status == 303 and headers["location"] == app.base + "/settings?saved=1"
+    assert "window.location.pathname.match(/^\\/s\\/" in web.get("/static/job.js")[2]
+
+
+def test_the_link_given_to_a_browser_works_once(web: Client) -> None:
+    """Other users can read a program's arguments, the browser's link among them."""
+    app = web.app
+    link = app.open_url()
+    assert link.startswith(f"http://127.0.0.1:{app.port}/?open=")
+    assert app.token not in link and app.session not in link and app.base not in link
+    path = link.split(str(app.port), 1)[1]
+    status, headers, _ = Client(app).get(path)
+    assert status == 303 and headers["location"] == app.base + "/"
+    assert COOKIE in headers["set-cookie"]
+    status, headers, _ = Client(app).get(path)  # used
+    assert status == 403 and "set-cookie" not in headers
+    assert Client(app).get("/?open=unknown")[0] == 403
+
+    from cryptoscan.web import server
+
+    late = app.open_url().split(str(app.port), 1)[1]
+    real = server.time.monotonic
+    try:
+        server.time.monotonic = lambda: real() + server.OPEN_SECONDS + 1  # type: ignore[assignment]
+        assert Client(app).get(late)[0] == 403
+    finally:
+        server.time.monotonic = real  # type: ignore[assignment]
+    made = [app.open_url() for _ in range(server.MAX_OPENS + 5)]
+    assert len(app._opens) == server.MAX_OPENS
+    assert Client(app).get(made[0].split(str(app.port), 1)[1])[0] == 403  # pushed out
+    assert Client(app).get(made[-1].split(str(app.port), 1)[1])[0] == 303
 
 
 def test_only_the_loopback_host_name_is_served(web: Client) -> None:
@@ -103,7 +198,7 @@ def test_only_the_loopback_host_name_is_served(web: Client) -> None:
     assert web.app.url.startswith("http://127.0.0.1:")
 
 
-def test_security_headers_and_no_script(web: Client) -> None:
+def test_security_headers_and_no_inline_script(web: Client) -> None:
     status, headers, text = web.get("/help")
     assert status == 200
     policy = headers["content-security-policy"]
@@ -112,11 +207,13 @@ def test_security_headers_and_no_script(web: Client) -> None:
     assert "frame-ancestors 'none'" in policy
     assert headers["x-content-type-options"] == "nosniff"
     assert headers["cache-control"] == "no-store"
-    assert "<script" not in text.lower() and "onclick" not in text.lower()
+    # one script, from this server; nothing inline
+    assert text.lower().count("<script") == 1 and "onclick" not in text.lower()
+    assert '<script src="/static/job.js" defer></script>' in text
     status, headers, css = web.get("/static/app.css")
     assert status == 200 and headers["content-type"].startswith("text/css") and "body" in css
     assert "font-src 'self'" in policy and "http" not in css  # fonts come from this server only
-    assert web.get("/static/fonts/nope.woff2")[0] == 404
+    assert web.get("/static/fonts/nope.woff2")[0] == 403  # at the root, only what exists
 
 
 def test_posts_need_csrf_token_and_same_origin(web: Client) -> None:
@@ -350,6 +447,171 @@ def test_native_folder_dialog(web: Client, tmp_path: Path) -> None:
     web.app.pick = unavailable
     status, headers, _ = web.post("/scan/pick", {})
     assert status == 303 and headers["location"] == "/browse"
+
+
+def test_a_shell_owns_the_main_thread(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Mac app's event loop runs in front; the server stops when it returns."""
+    import http.client
+    import threading
+
+    from cryptoscan.web import macapp, server
+
+    assert not macapp.available()  # only in the downloaded Mac app
+    seen: list[int] = []
+
+    def shell(app: App, serving: threading.Thread) -> None:
+        assert serving.is_alive() and app.mode == "dock"
+        connection = http.client.HTTPConnection("127.0.0.1", app.port, timeout=5)
+        connection.request("GET", "/")
+        seen.append(connection.getresponse().status)
+        connection.close()
+
+    monkeypatch.setattr(server.webbrowser, "open", lambda url: True)
+    assert server.serve(tmp_path / "shell.db", port=0, shell=shell) == 0
+    assert seen == [403]  # it was serving while the shell ran, and has stopped since
+
+    modes: list[str] = []
+
+    def broken(app: App, serving: threading.Thread) -> None:
+        threading.Timer(0.3, lambda: http_quit(app)).start()
+        raise RuntimeError("no event loop")
+
+    def http_quit(app: App) -> None:
+        modes.append(app.mode)
+        box = [s for s in servers if s.server_address[1] == app.port]
+        box[0].shutdown()
+
+    servers: list[server.ThreadingHTTPServer] = []
+    real = server.make_server
+
+    def remember(db: Path, port: int = 0) -> tuple[server.ThreadingHTTPServer, server.App]:
+        made = real(db, port)
+        servers.append(made[0])
+        return made
+
+    monkeypatch.setattr(server, "make_server", remember)
+    # a shell that cannot start: CryptoScan serves without it until stopped from the page
+    assert server.serve(tmp_path / "shell.db", port=0, shell=broken) == 0
+    assert modes == ["nothing"]  # and, with nothing showing that it runs, stops when idle
+
+
+def test_quitting_the_mac_app_during_a_scan_asks_first(web: Client) -> None:
+    tkinter = pytest.importorskip("tkinter")
+    from cryptoscan.web import macapp
+
+    opened: list[str] = []
+
+    class Root(tkinter.Tk):  # type: ignore[misc]
+        def __init__(self) -> None:
+            super().__init__()
+            self.after(50, self.quit_from_the_dock)  # folder dialog open: refused
+            self.after(200, web.app.picking.release)
+            self.after(300, self.quit_from_the_dock)
+
+        def quit_from_the_dock(self) -> None:
+            opened.append("quit")
+            self.tk.call("::tk::mac::Quit")
+
+    web.app.picking.acquire()
+    serving = threading.Thread(target=threading.Event().wait, daemon=True)
+    serving.start()
+    original = tkinter.Tk
+    tkinter.Tk = Root
+    try:
+        macapp.run(web.app, serving, opened.append)
+    except tkinter.TclError:
+        pytest.skip("no display")
+    finally:
+        tkinter.Tk = original
+        if web.app.picking.locked():
+            web.app.picking.release()
+    assert [text[:4] for text in opened] == ["quit", "http", "quit"]
+    assert "?open=" in opened[1] and web.app.token not in opened[1]
+    # the link signs in and lands on the page that asks, which warns of a running scan
+    status, headers, _ = Client(web.app).get(opened[1].split(str(web.app.port), 1)[1])
+    assert status == 303 and headers["location"] == web.app.base + "/quit"
+    assert "A scan is running" not in web.get("/quit")[2]
+    from cryptoscan.web import pages
+
+    assert "A scan is running" in pages.quit_page("csrf", "db", running=True)
+
+
+def test_help_says_how_this_one_was_started(web: Client) -> None:
+    assert "open the link shown in the terminal" in web.get("/help")[2]
+    web.app.mode = "dock"
+    page = web.get("/help")[2]
+    assert "in the Dock" in page and "about an hour" not in page
+    web.app.mode = "nothing"
+    page = web.get("/help")[2]
+    assert "about an hour" in page and "Dock" not in page
+
+
+def test_open_pages_say_they_are_there(web: Client) -> None:
+    home = web.get("/")[2]
+    assert '<script src="/static/job.js" defer>' in home
+    assert "<p id=gone" in home and "hidden>CryptoScan has stopped" in home
+    assert "findings are kept" not in home  # also shown after all data was deleted
+    assert web.get("/alive")[0] == 204
+    assert Client(web.app).get("/alive")[0] == 403  # not signed in
+    assert "/alive" in web.get("/static/job.js")[2]
+    # only a signed-in request, or an assistant with the key, counts as somebody using it
+    web.app.seen.clear()
+    Client(web.app).get("/")
+    Client(web.app).get("/static/app.css")
+    web.get("/", headers={"Host": "example.com"})
+    Client(web.app).get("/agent/wrong/")
+    assert not web.app.seen.is_set()
+    Client(web.app).get(f"/agent/{web.app.agent_key}/")
+    assert web.app.seen.is_set()
+    web.app.seen.clear()
+    web.get("/alive")
+    assert web.app.seen.is_set()
+
+
+def test_stops_when_nobody_is_using_it(web: Client) -> None:
+    from cryptoscan.web.server import stop_when_idle
+
+    class Server:
+        down = False
+
+        def shutdown(self) -> None:
+            self.down = True
+
+    class Checks:
+        """In place of the stop event: each wait is one idle check, after one step.
+
+        The checks are counted, so nothing here depends on how fast the machine is.
+        """
+
+        def __init__(self, steps: list[Callable[[], object]]) -> None:
+            self.steps = steps
+
+        def wait(self, tick: float) -> bool:
+            if not self.steps:
+                return True  # stopped from the page
+            self.steps.pop(0)()
+            return False
+
+    def run(steps: list[Callable[[], object]], ticks: int = 5) -> tuple[bool, int]:
+        server, checks = Server(), Checks(steps)
+        stop_when_idle(server, web.app, checks, 30.0, ticks)  # type: ignore[arg-type]
+        return server.down, len(checks.steps)
+
+    def nothing() -> None:
+        pass
+
+    web.app.seen.clear()
+    # an open page keeps it running
+    assert run([lambda: web.get("/alive")] * 20) == (False, 0)
+    # so does an open folder dialog, with no requests at all
+    with web.app.picking:
+        assert run([nothing] * 20) == (False, 0)
+    # a request now and then starts the count again
+    assert run([nothing] * 4 + [lambda: web.get("/")] + [nothing] * 4) == (False, 0)
+    # nothing for five checks in a row: it stops, there and then
+    assert run([nothing] * 8) == (True, 3)
+    # stopped from the page first: the check ends without stopping anything again
+    assert run([], ticks=1000) == (False, 0)
 
 
 def test_a_second_press_does_not_open_a_second_dialog(web: Client, tmp_path: Path) -> None:
@@ -594,13 +856,18 @@ def test_second_launch_opens_the_running_instance(
     link_file = tmp_path / "cryptoscan-web.link"
     assert web_server.running_link(link_file) is None  # nothing running
     web_server._write_link(link_file, web.app.url)
-    assert web_server.running_link(link_file) == web.app.url
+    # Not the link of the file, which lasts: one that works once (see ``App.open_url``).
+    link = web_server.running_link(link_file)
+    assert link is not None and "?open=" in link and web.app.token not in link
+    assert Client(web.app).get(link.split(str(web.app.port), 1)[1])[0] == 303
 
     opened: list[str] = []
     monkeypatch.setattr(web_server, "default_db_path", lambda: tmp_path / "cryptoscan.db")
     monkeypatch.setattr(web_server.webbrowser, "open", opened.append)
     monkeypatch.setattr(web_server, "serve", lambda *a, **k: pytest.fail("started another"))
-    assert web_server.launch() == 0 and opened == [web.app.url]
+    assert web_server.launch() == 0 and len(opened) == 1
+    assert Client(web.app).get(opened[0].split(str(web.app.port), 1)[1])[0] == 303
+    assert Client(web.app).get("/link?token=wrong")[0] == 403
 
     # A link left by an instance that is gone, or one that points elsewhere, is ignored.
     web_server._write_link(link_file, f"http://127.0.0.1:{web.app.port}/?token=stale")
@@ -643,7 +910,7 @@ def test_job_page_shows_progress() -> None:
 
     job.state, job.live = "done", {}
     done = pages.job_page(job, "db")
-    assert 'id="job"' not in done and "http-equiv" not in done and "job.js" not in done
+    assert 'id="job"' not in done and "http-equiv" not in done
     assert "2 high" in done and "Log" in done
 
 

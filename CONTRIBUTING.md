@@ -53,7 +53,8 @@ docker compose -f lab/docker-compose.yml down
 
 - It serves one person on their own computer: loopback only, no accounts.
 - Pages are plain HTML. The one script, `static/job.js`, updates the progress
-  of a running scan; it must only write text (`textContent`), never HTML. The
+  of a running scan, shows that a button is waiting, and tells CryptoScan that
+  a page is open; it must only write text (`textContent`), never HTML. The
   Content-Security-Policy allows no inline script and nothing from elsewhere.
 - Every value shown goes through `e()` in `pages.py`. Add a test with hostile
   input for any new field.

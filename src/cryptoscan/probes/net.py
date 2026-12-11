@@ -24,6 +24,10 @@ class ConnectError(ProbeError):
     """The endpoint could not be reached at all."""
 
 
+class TimedOut(ProbeError):
+    """The endpoint stopped answering; unlike a close, this is not a refusal."""
+
+
 class ParseError(ProbeError):
     """The endpoint sent data that does not follow the protocol."""
 
@@ -87,7 +91,7 @@ class Connection:
         try:
             chunk = self._sock.recv(16384)
         except TimeoutError as exc:
-            raise ProbeError("timed out waiting for data") from exc
+            raise TimedOut("timed out waiting for data") from exc
         except OSError as exc:
             raise ProbeError(f"receive failed: {_describe(exc)}") from exc
         if not chunk:
@@ -97,15 +101,16 @@ class Connection:
     def _arm(self) -> None:
         remaining = self._deadline - time.monotonic()
         if remaining <= 0:
-            raise ProbeError("timed out")
+            raise TimedOut("timed out")
         self._sock.settimeout(remaining)
 
 
 class Dialer:
     """Opens connections to one endpoint, pacing them and counting them.
 
-    The address is resolved once and reused, so every probe of a scan talks to
-    the same machine even if DNS answers change between connections.
+    The name is resolved once. The first address that accepts a connection is
+    kept, so every probe of a scan talks to the same machine even if DNS
+    answers change between connections.
     """
 
     def __init__(
@@ -124,43 +129,36 @@ class Dialer:
         self.delay = delay
         self.connections = 0
         self.address: str | None = None
-        self._sockaddr: tuple[socket.AddressFamily, tuple[object, ...]] | None = None
+        self._candidates: list[tuple[socket.AddressFamily, tuple[object, ...]]] = []
+        self._pinned = False
         self._last = 0.0
         # Run on each new connection before the probe uses it (e.g. STARTTLS).
         self.prepare: Callable[[Connection], None] | None = None
 
     def resolve(self) -> str:
-        if self._sockaddr is None:
+        if not self._candidates:
             try:
                 infos = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
             except OSError as exc:
                 raise ConnectError(f"cannot resolve {self.host}: {_describe(exc)}") from exc
             if not infos:
                 raise ConnectError(f"cannot resolve {self.host}")
-            family, _, _, _, sockaddr = infos[0]
-            self._sockaddr = (family, sockaddr)
-            self.address = str(sockaddr[0])
+            self._candidates = list(dict.fromkeys((info[0], info[4]) for info in infos))
+            self.address = str(self._candidates[0][1][0])
         assert self.address is not None
         return self.address
 
     def connect(self, *, read_timeout: float | None = None) -> Connection:
         """Open a connection. ``read_timeout`` shortens the deadline for this one."""
         self.resolve()
-        assert self._sockaddr is not None
         if self.connections >= self.max_connections:
             raise ConnectError(f"connection budget of {self.max_connections} reached")
         wait = self._last + self.delay - time.monotonic()
         if wait > 0:
             time.sleep(wait)
-        family, sockaddr = self._sockaddr
-        sock = socket.socket(family, socket.SOCK_STREAM)
-        sock.settimeout(self.timeout)
         self.connections += 1
         try:
-            sock.connect(sockaddr)
-        except OSError as exc:
-            sock.close()
-            raise ConnectError(f"cannot connect: {_describe(exc)}") from exc
+            sock = self._open()
         finally:
             self._last = time.monotonic()
         conn = Connection(sock, time.monotonic() + (read_timeout or self.timeout))
@@ -171,6 +169,30 @@ class Dialer:
                 conn.close()
                 raise
         return conn
+
+    def _open(self) -> socket.socket:
+        """Connect to the kept address, or on first use to the first one that answers."""
+        error: OSError | None = None
+        for family, sockaddr in self._candidates:
+            sock: socket.socket | None = None
+            try:
+                sock = socket.socket(family, socket.SOCK_STREAM)
+                sock.settimeout(self.timeout)
+                sock.connect(sockaddr)
+            except OSError as exc:
+                if sock is not None:
+                    sock.close()
+                # A name may have an address that does not serve (for example
+                # IPv6 first, service on IPv4 only): the first error is reported.
+                error = error or exc
+                continue
+            if not self._pinned:
+                self._candidates = [(family, sockaddr)]
+                self.address = str(sockaddr[0])
+                self._pinned = True
+            return sock
+        assert error is not None
+        raise ConnectError(f"cannot connect: {_describe(error)}") from error
 
 
 def _describe(exc: OSError) -> str:

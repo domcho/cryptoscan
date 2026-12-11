@@ -2,12 +2,20 @@
 
 Security model
 - Listens on the loopback address only. There is no option to expose it.
-- Opened with a one-time link carrying a random token; the token becomes a
-  session cookie (HttpOnly, SameSite=Strict). Requests without it are refused,
-  so other users of the same computer cannot read the findings.
+- Opened with a link carrying a random token. Signing in gives a session cookie
+  (HttpOnly, SameSite=Strict) holding a different random value, and every page
+  lives under a random path (``/s/<random>/``) that the cookie is limited to.
+  A browser sends a cookie to every port of 127.0.0.1, so a cookie for ``/``
+  would reach any other program listening there; one limited to a path nobody
+  else knows is sent to CryptoScan alone. Requests without both are refused, so
+  other users of the same computer cannot read the findings.
+- The link CryptoScan hands to a browser itself works once and for two minutes:
+  on Linux a program's arguments can be read by every user. The lasting link is
+  only printed in the terminal and kept in a file private to the user.
 - The Host header must name the loopback address (stops DNS rebinding).
 - Every change is a POST carrying a CSRF token, and a cross-site Origin is refused.
-- The only script is one static file that updates the progress of a running scan.
+- The only script is one static file: scan progress, a waiting button, and a call
+  that says a page is open.
   The Content-Security-Policy forbids inline script and anything from elsewhere.
 - An AI coding assistant on this computer can be given the assistant link
   (``/agent/<key>``), shown on the Help page and on each finding. Its key is separate
@@ -27,10 +35,10 @@ import secrets
 import socket
 import sys
 import threading
+import time
 import webbrowser
 from collections.abc import Callable
 from http import HTTPStatus
-from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
@@ -46,7 +54,7 @@ from cryptoscan.policy import PolicyError
 from cryptoscan.probes.target import TargetError
 from cryptoscan.store import Status, Store, StoreError, default_db_path
 from cryptoscan.tracking_cli import findings_csv
-from cryptoscan.web import agent, pages
+from cryptoscan.web import agent, macapp, pages
 from cryptoscan.web.jobs import JobBusy, JobRunner
 from cryptoscan.web.picker import PickerUnavailable, pick_folder
 
@@ -55,6 +63,13 @@ COOKIE = "cryptoscan_session"
 MAX_BODY = 64 * 1024
 MAX_LINES = 64  # targets or paths per scan form
 MAX_FOLDERS = 2000  # listed in the folder chooser
+OPEN_SECONDS = 120.0  # how long a link handed to the browser can be used, once
+MAX_OPENS = 32  # such links outstanding
+
+# Links in a page are written from the root ("/findings"); as it is sent, a page of
+# the session gets them moved under the session's path. The style sheet and fonts
+# stay at the root: the page shown to a tab that is not signed in needs them.
+_LINK = re.compile(r'\b(href|action|src|data-url)="/(?!static/(?:app\.css|fonts/))')
 
 _HEADERS = {
     "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; "
@@ -88,7 +103,11 @@ class App:
     def __init__(self, db_path: Path, port: int) -> None:
         self.db_path = db_path
         self.port = port
-        self.token = secrets.token_urlsafe(32)
+        self.token = secrets.token_urlsafe(32)  # signs in; printed, never given to a browser
+        self.session = secrets.token_urlsafe(32)  # the cookie's value
+        self.base = "/s/" + secrets.token_urlsafe(24)  # where the pages are; no trailing slash
+        self._opens: dict[str, float] = {}  # links that work once, and when each runs out
+        self._opens_lock = threading.Lock()
         self.csrf = secrets.token_urlsafe(32)
         self.agent_key = secrets.token_urlsafe(24)
         self.jobs = JobRunner(db_path)
@@ -105,6 +124,14 @@ class App:
         self.removed = False  # the user deleted all data: leave nothing behind on the way out
         self._pending_lock = threading.Lock()
         self.picking = threading.Lock()  # held while the folder dialog is open
+        self.seen = threading.Event()  # a request arrived since the idle check last looked
+        # What shows that it is running: "terminal", "dock" (the Mac app) or "nothing"
+        # (started without a terminal, so it stops by itself). The Help page says which.
+        self.mode = "terminal"
+
+    def busy(self) -> bool:
+        """True while stopping would cut something short: a scan, an open folder dialog."""
+        return self.jobs.running() is not None or self.picking.locked()
 
     def add_pending(self, paths: list[Path]) -> None:
         """Queue folders for the next code scan. Each must exist on this computer."""
@@ -134,6 +161,26 @@ class App:
     def url(self) -> str:
         return f"http://{HOST}:{self.port}/?token={self.token}"
 
+    def open_url(self, *, quit: bool = False) -> str:
+        """A link to hand to a browser: it signs in once, within ``OPEN_SECONDS``.
+
+        ``quit``: land on the page that asks before stopping.
+        """
+        nonce = secrets.token_urlsafe(32)
+        now = time.monotonic()
+        with self._opens_lock:
+            self._opens = {key: end for key, end in self._opens.items() if end > now}
+            while len(self._opens) >= MAX_OPENS:
+                del self._opens[next(iter(self._opens))]
+            self._opens[nonce] = now + OPEN_SECONDS
+        return f"http://{HOST}:{self.port}/?open={nonce}" + ("&next=quit" if quit else "")
+
+    def redeem(self, nonce: str) -> bool:
+        """Use up a link made by ``open_url``. False if unknown, used or too old."""
+        with self._opens_lock:
+            end = self._opens.pop(nonce, None)
+        return end is not None and end > time.monotonic()
+
     @property
     def agent_url(self) -> str:
         """The assistant link. No trailing slash: paths are added to it."""
@@ -147,6 +194,8 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "cryptoscan"
     sys_version = ""
     app: App  # set on the subclass made by make_server()
+    _base = ""  # the session's path, once the request is known to belong to it
+    timeout = 30  # for reading a request: a stalled connection must not hold a thread for ever
 
     def log_message(self, format: str, *args: object) -> None:
         """Quiet: the access log would repeat the session token and scanned targets."""
@@ -161,22 +210,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle(self, route: Callable[[str, dict[str, list[str]]], str]) -> None:
         db = str(self.app.db_path)
+        self._base = ""
         try:
             url = urlsplit(self.path)
             if self.headers.get("Host", "") not in self.app.hosts:
                 raise HttpError(HTTPStatus.FORBIDDEN, "This address is not allowed.")
-            query = parse_qs(url.query, max_num_fields=50)
+            try:
+                # Room for a selection of every asset on a page (see ``_ids``).
+                query = parse_qs(url.query, max_num_fields=1100)
+            except ValueError:
+                raise HttpError(HTTPStatus.BAD_REQUEST, "Too many values.") from None
             if url.path.startswith("/agent/"):
                 self._agent(url.path, query)
                 return
-            if url.path == "/" and "token" in query:
-                self._sign_in(query["token"][0])
-                return
-            if not self._signed_in():
-                raise HttpError(
-                    HTTPStatus.FORBIDDEN,
-                    "Open CryptoScan with the link printed by 'cryptoscan serve'.",
-                )
+            # The style sheet and fonts hold nothing private, and the page shown to a
+            # tab that is not signed in needs them.
             if url.path == "/static/app.css":
                 self._send(HTTPStatus.OK, self.app.css, "text/css; charset=utf-8")
                 return
@@ -187,6 +235,32 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if url.path == "/favicon.ico":
                 self._send(HTTPStatus.NO_CONTENT, b"", "image/x-icon")
+                return
+            if url.path == "/" and ("token" in query or "open" in query):
+                if "token" in query:
+                    known = self._is_token(query["token"][0])
+                else:
+                    known = self.app.redeem(query["open"][0])
+                self._sign_in(known, "/quit" if query.get("next") == ["quit"] else "/")
+                return
+            if url.path == "/link" and "token" in query:
+                # A second start of the launcher asks for a link to give to the browser.
+                if not self._is_token(query["token"][0]):
+                    self._signed_out()
+                    return
+                self._send(HTTPStatus.OK, self.app.open_url().encode(), "text/plain")
+                return
+            prefix = self.app.base + "/"
+            inside = hmac.compare_digest(url.path[: len(prefix)].encode(), prefix.encode())
+            if not inside or not self._signed_in():
+                self._signed_out()
+                return
+            # Only now: a refused request is not somebody using CryptoScan.
+            self.app.seen.set()
+            self._base = self.app.base
+            url = url._replace(path=url.path[len(self.app.base) :])
+            if url.path == "/alive":  # an open page saying it is still there
+                self._send(HTTPStatus.NO_CONTENT, b"", "text/plain")
                 return
             if url.path == "/static/job.js":
                 self._send(HTTPStatus.OK, self.app.js, "text/javascript; charset=utf-8")
@@ -209,20 +283,34 @@ class Handler(BaseHTTPRequestHandler):
                     {"Content-Disposition": 'attachment; filename="cryptoscan-findings.csv"'},
                 )
                 return
-            body = route(url.path, query)
-            self._send(HTTPStatus.OK, body.encode(), "text/html; charset=utf-8")
+            self._page(HTTPStatus.OK, route(url.path, query))
+        except ConnectionError:
+            return  # the browser went away; there is nobody to answer
         except Redirect as redirect:
-            self._send(HTTPStatus.SEE_OTHER, b"", "text/plain", {"Location": redirect.location})
+            location = self._base + redirect.location
+            self._send(HTTPStatus.SEE_OTHER, b"", "text/plain", {"Location": location})
         except HttpError as exc:
-            page = pages.message_page(exc.status.phrase, exc.message, db)
-            self._send(exc.status, page.encode(), "text/html; charset=utf-8")
+            # Where the data is kept is shown only to the session.
+            db = db if self._base else ""
+            self._page(exc.status, pages.message_page(exc.status.phrase, exc.message, db))
         except (StoreError, TargetError, JobBusy, PolicyError) as exc:
-            page = pages.message_page("That did not work", str(exc), db)
-            self._send(HTTPStatus.BAD_REQUEST, page.encode(), "text/html; charset=utf-8")
+            self._page(
+                HTTPStatus.BAD_REQUEST, pages.message_page("That did not work", str(exc), db)
+            )
         except Exception as exc:
             print(f"cryptoscan: web error: {exc.__class__.__name__}: {exc}", file=sys.stderr)
-            page = pages.message_page("Error", "Something went wrong. See the terminal.", db)
-            self._send(HTTPStatus.INTERNAL_SERVER_ERROR, page.encode(), "text/html; charset=utf-8")
+            page = pages.message_page(
+                "Error", "Something went wrong. See the terminal.", db if self._base else ""
+            )
+            with contextlib.suppress(ConnectionError):
+                self._page(HTTPStatus.INTERNAL_SERVER_ERROR, page)
+
+    def _page(self, status: HTTPStatus, page: str) -> None:
+        """Send a page, its links moved under the session's path (see ``_LINK``)."""
+        if self._base:
+            base = self._base
+            page = _LINK.sub(lambda match: f'{match[1]}="{base}/', page)
+        self._send(status, page.encode(), "text/html; charset=utf-8")
 
     def _send(
         self,
@@ -239,23 +327,33 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _sign_in(self, token: str) -> None:
-        if not hmac.compare_digest(token.encode(), self.app.token.encode()):
-            raise HttpError(
-                HTTPStatus.FORBIDDEN, "This link is not valid for the running CryptoScan."
-            )
-        cookie = f"{COOKIE}={self.app.token}; Path=/; HttpOnly; SameSite=Strict"
-        self._send(HTTPStatus.SEE_OTHER, b"", "text/plain", {"Location": "/", "Set-Cookie": cookie})
+    def _is_token(self, token: str) -> bool:
+        return hmac.compare_digest(token.encode(), self.app.token.encode())
+
+    def _sign_in(self, known: bool, to: str = "/") -> None:
+        if not known:
+            self._signed_out()  # a link kept from an earlier run, or one already used
+            return
+        app = self.app
+        # Limited to the session's path: see the module's notes.
+        cookie = f"{COOKIE}={app.session}; Path={app.base}/; HttpOnly; SameSite=Strict"
+        headers = {"Location": app.base + to, "Set-Cookie": cookie}
+        self._send(HTTPStatus.SEE_OTHER, b"", "text/plain", headers)
+
+    def _signed_out(self) -> None:
+        """Answer a tab that CryptoScan did not open: an old tab, a typed address."""
+        self._page(HTTPStatus.FORBIDDEN, pages.signed_out_page())
 
     def _signed_in(self) -> bool:
-        try:
-            cookie = SimpleCookie(self.headers.get("Cookie", ""))
-        except CookieError:
-            return False
-        morsel = cookie.get(COOKIE)
-        return morsel is not None and hmac.compare_digest(
-            morsel.value.encode(), self.app.token.encode()
-        )
+        # Read by hand: the standard parser gives up on the whole header when
+        # one cookie of another program on this computer is not to its liking,
+        # and the browser sends those along.
+        signed_in = False
+        for part in self.headers.get("Cookie", "").split(";"):
+            name, _, value = part.partition("=")
+            if name.strip() == COOKIE:
+                signed_in |= hmac.compare_digest(value.strip().encode(), self.app.session.encode())
+        return signed_in
 
     def _body(self, *, may_be_empty: bool = False) -> dict[str, list[str]]:
         """Read and check a POSTed form: size, type and origin."""
@@ -301,6 +399,7 @@ class Handler(BaseHTTPRequestHandler):
                     "This assistant link is not valid for the running CryptoScan. Ask the "
                     "person for the current one: it is on the Help page.",
                 )
+            app.seen.set()
             rest = rest.strip("/")
             if self.command == "GET" and not rest:
                 text = agent.guide(app.agent_url).encode()
@@ -373,13 +472,17 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 raise StoreError("unknown status") from None
             comment = (field("comment") or "").strip()
+            if comment:
+                comment = f"{comment} ({agent.MARK})"
+            elif status is not None or field("owner") is not None or field("due") is not None:
+                comment = f"Changed {agent.MARK}"
             try:
                 store.update_finding(
                     finding_id,
                     status=status,
                     owner=field("owner"),
                     due_date=field("due"),
-                    comment=f"{comment} ({agent.MARK})" if comment else f"Changed {agent.MARK}",
+                    comment=comment,
                 )
             except StoreError as exc:
                 if "nothing to change" not in str(exc):
@@ -411,7 +514,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/scan":
                 return pages.scan_page(app.jobs.jobs(), app.csrf, db, list(app.pending))
             if path == "/help":
-                return pages.help_page(db, agent.prompt(app.agent_url))
+                return pages.help_page(db, agent.prompt(app.agent_url), app.mode)
             if path == "/settings":
                 return pages.settings_page(
                     policy.current(),
@@ -424,7 +527,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/settings/reset":
                 return pages.confirm_reset(app.csrf, db)
             if path == "/quit":
-                return pages.quit_page(app.csrf, db)
+                return pages.quit_page(app.csrf, db, running=app.jobs.running() is not None)
             if path == "/remove":
                 return pages.confirm_remove(_data_folder(app.db_path), app.csrf, db)
             if path == "/browse":
@@ -576,13 +679,22 @@ class Handler(BaseHTTPRequestHandler):
                     raise TargetError("choose a folder first")
             else:
                 chosen = form.get("this") or form.get("path") or lines("paths")
-            if len(chosen) > MAX_LINES:
-                raise TargetError(f"more than {MAX_LINES} folders; split the scan")
-            paths = [Path(item).expanduser() for item in chosen]
-            for item in paths:
-                if not item.is_absolute() or not item.exists():
-                    raise TargetError(f"{item} is not an existing full path on this computer")
-            raise Redirect(f"/jobs/{app.jobs.start_code(paths).id}")
+            try:
+                if len(chosen) > MAX_LINES:
+                    raise TargetError(f"more than {MAX_LINES} folders; split the scan")
+                paths = [_typed_path(item) for item in chosen]
+                for item in paths:
+                    if not item.is_absolute() or not item.exists():
+                        raise TargetError(f"{item} is not an existing full path on this computer")
+                job = app.jobs.start_code(paths)
+            except (TargetError, JobBusy):
+                if field("pending"):
+                    # Keep the selection: the folders that still exist go back on the list.
+                    still = [Path(item) for item in chosen if Path(item).exists()]
+                    with contextlib.suppress(TargetError):
+                        app.add_pending(still)
+                raise
+            raise Redirect(f"/jobs/{job.id}")
 
         if path == "/scan/pick":
             if not app.picking.acquire(blocking=False):
@@ -601,7 +713,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Redirect("/scan")
         if path == "/scan/add":
             chosen = form.get("this") or form.get("path") or lines("paths")
-            app.add_pending([Path(item.strip().strip('"')).expanduser() for item in chosen])
+            app.add_pending([_typed_path(item.strip().strip('"')) for item in chosen])
             raise Redirect("/scan")
         if path == "/scan/remove":
             app.remove_pending(field("path"))
@@ -626,9 +738,14 @@ class Handler(BaseHTTPRequestHandler):
         match = re.fullmatch(r"/(assets|findings)/(\d{1,12}|bulk)(?:/(rescan|label|delete))?", path)
         if not match:
             raise HttpError(HTTPStatus.NOT_FOUND, "There is no such page.")
+        if match[2] == "bulk" and (match[1] != "findings" or match[3]):
+            raise HttpError(HTTPStatus.NOT_FOUND, "There is no such page.")
         with app.store() as store:
             if match[1] == "findings" and match[2] == "bulk":
-                status = Status(field("status")) if field("status") else None
+                try:
+                    status = Status(field("status")) if field("status") else None
+                except ValueError:
+                    raise StoreError("unknown status") from None
                 changed = 0
                 for raw in form.get("id", [])[:1000]:
                     if raw.isdigit():
@@ -675,6 +792,14 @@ class Handler(BaseHTTPRequestHandler):
         raise HttpError(HTTPStatus.NOT_FOUND, "There is no such page.")
 
 
+def _typed_path(text: str) -> Path:
+    """A path as a person typed it, with ``~`` standing for the home folder."""
+    try:
+        return Path(text).expanduser()
+    except RuntimeError:  # "~name" for a user this computer does not have
+        raise TargetError(f"{text} is not an existing full path on this computer") from None
+
+
 class _Server(ThreadingHTTPServer):
     """Takes its port for itself alone.
 
@@ -713,6 +838,41 @@ def _is_folder(entry: os.DirEntry[str]) -> bool:
         return False
 
 
+IDLE_TICK = 30.0  # seconds between idle checks
+# Checks in a row with nothing happening before stopping: an hour. A browser puts a
+# tab it has not shown for a while to sleep, and a sleeping tab no longer calls
+# ``/alive``: the wait has to be long enough that coming back to such a tab after a
+# meeting or a meal still finds CryptoScan running.
+IDLE_TICKS = 120
+
+
+def stop_when_idle(
+    server: ThreadingHTTPServer,
+    app: App,
+    stopped: threading.Event,
+    tick: float = IDLE_TICK,
+    ticks: int = IDLE_TICKS,
+) -> None:
+    """Stop a CryptoScan that nobody is using. Runs in its own thread.
+
+    Started without a terminal, CryptoScan has no window: once its browser tab
+    is closed nothing shows that it is still running. Open pages call ``/alive``;
+    when no signed-in request has come for ``ticks`` checks in a row, and no scan
+    or folder dialog is open, the server stops. Checks are counted, not timed by the
+    clock: a computer that slept has not been idle.
+    """
+    missed = 0
+    while not stopped.wait(tick):
+        if app.seen.is_set() or app.busy():
+            app.seen.clear()
+            missed = 0
+            continue
+        missed += 1
+        if missed >= ticks:
+            server.shutdown()
+            return
+
+
 def serve(
     db_path: Path,
     *,
@@ -720,11 +880,16 @@ def serve(
     open_browser: bool = True,
     any_port: bool = False,
     link_file: Path | None = None,
+    idle_stop: bool = False,
+    shell: Callable[[App, threading.Thread], None] | None = None,
 ) -> int:
     """Run until interrupted or stopped from the page. ``any_port``: fall back if taken.
 
     ``link_file``: where to keep the link while running, so that a second start
     of the launcher opens this instance instead of starting another.
+    ``idle_stop``: stop when no page has been open for an hour.
+    ``shell``: runs on the main thread while the server runs on another, and
+    returns when CryptoScan is to stop (the Mac app's event loop, ``macapp.run``).
     """
     if not 0 <= port <= 65535:
         raise TargetError("port out of range")
@@ -738,12 +903,33 @@ def serve(
         _write_link(link_file, app.url)
     print(f"CryptoScan is running. Open:\n\n  {app.url}\n\nPress Ctrl+C to stop.", file=sys.stderr)
     if open_browser:
-        webbrowser.open(app.url)
+        webbrowser.open(app.open_url())
+    stopped = threading.Event()
+
+    def stop_idle() -> None:
+        app.mode = "nothing"
+        threading.Thread(target=stop_when_idle, args=(server, app, stopped), daemon=True).start()
+
+    if idle_stop:
+        stop_idle()
     try:
-        server.serve_forever()
+        if shell is None:
+            server.serve_forever()
+        else:
+            serving = threading.Thread(target=server.serve_forever, daemon=True)
+            serving.start()
+            app.mode = "dock"
+            try:
+                shell(app, serving)
+            except Exception as exc:  # no event loop after all: serve without one
+                print(f"cryptoscan: {exc.__class__.__name__}: {exc}", file=sys.stderr)
+                stop_idle()  # and with nothing showing that it runs
+                serving.join()
+            server.shutdown()
     except KeyboardInterrupt:
         print("\ncryptoscan: stopped", file=sys.stderr)
     finally:
+        stopped.set()
         server.server_close()
         if link_file is not None and _read_link(link_file) == app.url:
             link_file.unlink(missing_ok=True)
@@ -793,7 +979,12 @@ def _read_link(path: Path) -> str | None:
 
 
 def running_link(path: Path) -> str | None:
-    """The link of the CryptoScan that wrote ``path``, if it still answers to it."""
+    """A link to open the CryptoScan that wrote ``path``, if it still answers to it.
+
+    The link in the file is not the one returned: that one lasts, and a link
+    given to a browser can be read by other users (see ``App.open_url``). The
+    running CryptoScan is asked for one that works once.
+    """
     link = _read_link(path)
     if link is None:
         return None
@@ -803,22 +994,26 @@ def running_link(path: Path) -> str | None:
             return None
         connection = http.client.HTTPConnection(HOST, url.port, timeout=3)
         try:
-            connection.request("GET", f"/?{url.query}")
+            connection.request("GET", f"/link?{url.query}")
             response = connection.getresponse()
-            signed_in = response.status == HTTPStatus.SEE_OTHER and COOKIE in (
-                response.getheader("Set-Cookie") or ""
-            )
+            answer = response.read(300).decode("ascii", "replace")
+            status = response.status
         finally:
             connection.close()
     except (OSError, ValueError, http.client.HTTPException):
         return None
-    return link if signed_in else None
+    # Whatever answers on that port, only a link to that port is passed to the browser.
+    expected = rf"http://{re.escape(HOST)}:{url.port}/\?open=[\w-]{{20,80}}"
+    return answer if status == HTTPStatus.OK and re.fullmatch(expected, answer) else None
 
 
 def launch() -> int:
     """Entry point of the windowed launcher (``cryptoscan-web``): no terminal needed.
 
-    Starting it again opens the CryptoScan that is already running.
+    Starting it again opens the CryptoScan that is already running. The Mac app
+    sits in the Dock until it is quit (``macapp``). Elsewhere nothing shows that
+    it is running, so it stops by itself an hour after its last page is
+    closed (``stop_when_idle``).
     """
     db_path = default_db_path()
     link_file = db_path.with_name("cryptoscan-web.link")
@@ -826,4 +1021,5 @@ def launch() -> int:
     if link is not None:
         webbrowser.open(link)
         return 0
-    return serve(db_path, any_port=True, link_file=link_file)
+    shell = macapp.run if macapp.available() else None
+    return serve(db_path, any_port=True, link_file=link_file, idle_stop=shell is None, shell=shell)

@@ -19,6 +19,32 @@
   });
 })();
 
+// Tells CryptoScan that a page is still open: started without a terminal, it
+// stops by itself an hour after the last page is closed. If it no longer
+// answers, the page says so. A refusal (403) is a CryptoScan that runs but does
+// not know this tab, one started since: its own page says what to do.
+(function () {
+  "use strict";
+  var gone = document.getElementById("gone");
+  if (!gone) { return; }
+  var missed = 0;
+  // The pages are under a path of their own (/s/<random>), and so is this call.
+  var base = (window.location.pathname.match(/^\/s\/[^\/]+/) || [""])[0];
+  function ping() {
+    fetch(base + "/alive", { credentials: "same-origin", cache: "no-store" })
+      .then(function (response) {
+        if (response.status === 403) { window.location.replace("/"); return; }
+        missed = response.ok ? 0 : missed + 1;
+      })
+      .catch(function () { missed += 1; })
+      .then(function () {
+        gone.hidden = missed < 2;
+        window.setTimeout(ping, 20000);
+      });
+  }
+  ping();
+})();
+
 // Keeps the page of a running scan up to date without reloading it.
 // It only reads /jobs/<id>.json and writes text into the page (never HTML).
 (function () {

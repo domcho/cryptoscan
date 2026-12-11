@@ -26,7 +26,7 @@ from cryptoscan.models import (
     Rating,
     Role,
 )
-from cryptoscan.probes.net import ConnectError, Dialer, ProbeError
+from cryptoscan.probes.net import ConnectError, Dialer, ProbeError, TimedOut
 from cryptoscan.probes.target import Target
 from cryptoscan.probes.tls.certs import certificate_observations, describe_certificate
 from cryptoscan.probes.tls.handshake13 import (
@@ -55,6 +55,7 @@ class _Scan:
         self.server_name = None if target.is_ip else target.host.rstrip(".")
         self.signature_schemes = list(catalog.signature_schemes)
         self.answered = False  # has the endpoint ever replied with TLS?
+        self.timed_out = False  # did any hello go unanswered until the deadline?
 
         # Offer post-quantum groups first so that the first pick shows what a
         # post-quantum capable client gets.
@@ -106,9 +107,11 @@ class _Scan:
                 )
         except ConnectError:
             raise
-        except ProbeError:
+        except ProbeError as exc:
             # Many servers answer an unacceptable hello by closing the
-            # connection instead of sending an alert.
+            # connection instead of sending an alert. Silence is different:
+            # it may be a rate limit, so the result is not called complete.
+            self.timed_out = self.timed_out or isinstance(exc, TimedOut)
             return ServerReply(ReplyKind.NO_REPLY)
         if reply.kind is ReplyKind.NOT_TLS:
             raise ProbeError("endpoint did not answer with TLS")
@@ -245,6 +248,9 @@ class _Scan:
             return  # curves are a server-wide setting; the highest legacy version is enough
 
 
+_GROUP13 = "TLS 1.3 key exchange group"
+
+
 def scan_tls(target: Target, dialer: Dialer, catalog: Catalog) -> EndpointResult:
     result = EndpointResult(str(target), target.host, target.port, target.protocol)
     started = time.monotonic()
@@ -258,6 +264,12 @@ def scan_tls(target: Target, dialer: Dialer, catalog: Catalog) -> EndpointResult
             result.notes.append(f"Scan stopped early ({exc}); results may be incomplete.")
         else:
             result.error = str(exc)
+    result.address = dialer.address or result.address
+    if scan.answered and scan.timed_out and result.complete:
+        result.complete = False
+        result.notes.append(
+            "The endpoint stopped answering some connections; results may be incomplete."
+        )
     if scan.answered and not (scan.groups13 or scan.legacy_suites):
         result.error = result.error or (
             "endpoint speaks TLS but accepted none of the offered versions and cipher suites"
@@ -286,7 +298,7 @@ def _report(result: EndpointResult, scan: _Scan, catalog: Catalog) -> None:
             observe(
                 Role.KEY_EXCHANGE,
                 group.name,
-                "TLS 1.3 key exchange group",
+                _GROUP13,
                 group.rating,
                 preference=rank if scan.groups13_server_order else None,
                 details={"id": f"0x{group_id:04X}"},
@@ -354,28 +366,33 @@ def _report(result: EndpointResult, scan: _Scan, catalog: Catalog) -> None:
 def _report_certificates(result: EndpointResult, scan: _Scan, catalog: Catalog) -> None:
     add = result.observations.append
 
-    def add_signature(scheme: int, context: str) -> None:
+    def add_signature(scheme: int, context: str, *, tls13: bool) -> None:
         known = catalog.signature_schemes.get(scheme)
         name = known[0] if known else f"scheme 0x{scheme:04X}"
+        rating = known[1] if known else None
+        if rating is not None and not tls13 and rating.curve.startswith("p-"):
+            # Before TLS 1.3 an ECDSA scheme names only the hash; the curve is
+            # the certificate's, which is rated with the certificate.
+            rating = dataclasses.replace(rating, curve="", family=rating.family.partition(" P-")[0])
         add(
             observe(
                 Role.AUTHENTICATION,
                 name,
                 context,
-                known[1] if known else None,
+                rating,
                 details={"id": f"0x{scheme:04X}"},
             )
         )
 
     if scan.auth13 is not None and scan.auth13.signature_scheme is not None:
-        add_signature(scan.auth13.signature_scheme, "TLS 1.3 handshake signature")
+        add_signature(scan.auth13.signature_scheme, "TLS 1.3 handshake signature", tls13=True)
     elif scan.groups13:
         result.notes.append(
             "The TLS 1.3 certificate and signature could not be read"
             + (f" ({scan.auth13_error})." if scan.auth13_error else ".")
         )
     for scheme in scan.legacy_signatures:
-        add_signature(scheme, "TLS 1.2 handshake signature")
+        add_signature(scheme, "TLS 1.2 handshake signature", tls13=False)
 
     seen: set[str] = set()
     for chain in scan.chains.values():
@@ -390,7 +407,13 @@ def _report_certificates(result: EndpointResult, scan: _Scan, catalog: Catalog) 
 
 
 def _report_posture(result: EndpointResult, scan: _Scan, catalog: Catalog) -> None:
-    statuses = [catalog.tls_groups[g].rating.pq for g in scan.groups13]
+    # As rated by the policy, so that a user's override reaches the verdict too.
+    rated = {o.name: o.pq for o in result.observations if o.context == _GROUP13}
+
+    def pq(group_id: int) -> PQStatus:
+        return rated[catalog.tls_groups[group_id].name]
+
+    statuses = [pq(g) for g in scan.groups13]
     if scan.legacy_suites:
         statuses.append(PQStatus.VULNERABLE)  # TLS <=1.2 has no post-quantum key exchange
     result.verdict = key_exchange_verdict(statuses)
@@ -405,11 +428,9 @@ def _report_posture(result: EndpointResult, scan: _Scan, catalog: Catalog) -> No
         if not group_ids:
             return legacy_choice()
         group = catalog.tls_groups[group_ids[0]]
-        return f"{group.name} (TLS 1.3)", group.rating.pq
+        return f"{group.name} (TLS 1.3)", pq(group_ids[0])
 
-    classical13 = [
-        g for g in scan.groups13 if catalog.tls_groups[g].rating.pq is PQStatus.VULNERABLE
-    ]
+    classical13 = [g for g in scan.groups13 if pq(g) is PQStatus.VULNERABLE]
     for client, (algorithm, status) in (
         # groups13[0] is what the server chose when offered every group, post-quantum first.
         ("Post-quantum capable client (TLS 1.3)", group_choice(scan.groups13)),

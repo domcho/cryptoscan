@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import io
+import math
 import os
 import sys
 from collections.abc import Sequence
@@ -163,9 +165,9 @@ def build_parser() -> argparse.ArgumentParser:
     findings.add_argument("--asset", metavar="TEXT", help="only assets whose target contains TEXT")
     findings.add_argument(
         "--role", choices=("key_exchange", "authentication", "encryption", "integrity",
-                           "cipher_suite", "protocol"), metavar="ROLE",
+                           "cipher_suite", "protocol", "public_key"), metavar="ROLE",
         help="only this role (key_exchange, authentication, encryption, integrity, "
-        "cipher_suite, protocol)",
+        "cipher_suite, protocol, public_key)",
     )  # fmt: skip
     findings.add_argument("--format", choices=("text", "json", "csv"), default="text")
 
@@ -208,6 +210,14 @@ def _add_db(parser: argparse.ArgumentParser) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    # Redirected output on Windows would otherwise use the ANSI code page and
+    # fail on a file name it cannot encode.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            if stream.isatty():
+                stream.reconfigure(errors="replace")
+            else:
+                stream.reconfigure(encoding="utf-8", errors="replace")
     handlers = {
         "scan": _scan,
         "code": _code,
@@ -330,7 +340,11 @@ def _collect_targets(
 ) -> list[Target]:
     raw = list(arguments)
     if targets_file is not None:
-        for line in targets_file.read_text(encoding="utf-8").splitlines():
+        try:
+            lines = targets_file.read_text(encoding="utf-8-sig").splitlines()
+        except UnicodeDecodeError:
+            raise TargetError(f"{targets_file} is not UTF-8 text; save it as UTF-8") from None
+        for line in lines:
             line = line.split("#", 1)[0].strip()
             if line:
                 raw.append(line)
@@ -344,14 +358,14 @@ def _collect_targets(
 
 def _positive_float(text: str) -> float:
     value = float(text)
-    if value <= 0:
+    if not math.isfinite(value) or value <= 0:
         raise argparse.ArgumentTypeError("must be greater than 0")
     return value
 
 
 def _non_negative_float(text: str) -> float:
     value = float(text)
-    if value < 0:
+    if not math.isfinite(value) or value < 0:
         raise argparse.ArgumentTypeError("must not be negative")
     return value
 

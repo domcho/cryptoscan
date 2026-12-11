@@ -218,6 +218,10 @@ def _drafts(result: EndpointResult) -> dict[str, dict[str, Any]]:
     return {ENDPOINT_KEY: endpoint_finding(result.protocol, weak)} if weak else {}
 
 
+# Statuses a person chose that take a finding out of the open list.
+_DECIDED = ("accepted_risk", "false_positive")
+
+
 def _item_names(details: dict[str, Any]) -> dict[str, str]:
     return {f"{i['context']}|{i['name']}": i["name"] for i in details.get("items", [])}
 
@@ -260,9 +264,18 @@ class Store:
         try:
             version = self._db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
-                with self._tx():
-                    self._db.executescript(_SCHEMA)
-                    self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                # executescript commits as it goes, so the script carries its own
+                # transaction: a first start that is cut short leaves nothing behind.
+                try:
+                    self._db.executescript(
+                        f"BEGIN IMMEDIATE;\n{_SCHEMA}\n"
+                        f"PRAGMA user_version = {SCHEMA_VERSION};\nCOMMIT;"
+                    )
+                except sqlite3.OperationalError:
+                    self._db.rollback()
+                    # Another copy starting at the same moment may have made it.
+                    if self._db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                        raise
             elif version == 1:
                 with self._tx():
                     self._group_endpoint_findings()
@@ -390,6 +403,21 @@ class Store:
             drafts = _drafts(result)
             for key, draft in drafts.items():
                 row = existing.get(key)
+                if (
+                    row is not None
+                    and kind == "endpoint"
+                    and not result.complete
+                    and row["status"] != Status.RESOLVED.value
+                ):
+                    # A cut-short scan saw only some of the options: add what it
+                    # found to what is known, and take nothing away.
+                    seen = {f"{i['context']}|{i['name']}": i for i in draft["details"]["items"]}
+                    kept = [
+                        i
+                        for i in json.loads(row["details"]).get("items", [])
+                        if f"{i['context']}|{i['name']}" not in seen
+                    ]
+                    draft = endpoint_finding(result.protocol, [*seen.values(), *kept])
                 if row is None:
                     finding_id = self._insert(
                         "INSERT INTO findings (asset_id, key, role, name, context, pq, classical, "
@@ -417,7 +445,6 @@ class Store:
                     )  # fmt: skip
                     reopened += 1
                     continue
-                unchanged += 1
                 # Progress on an endpoint: options removed or added since the last scan.
                 before, after = (
                     _item_names(json.loads(row["details"])),
@@ -425,7 +452,20 @@ class Store:
                 )
                 gone = [name for k, name in before.items() if k not in after]
                 added = [name for k, name in after.items() if k not in before]
-                if result.complete and (gone or added):
+                if added and row["status"] in _DECIDED:
+                    # The decision was about the options known then, not these.
+                    self._db.execute(
+                        "UPDATE findings SET status = ? WHERE id = ?",
+                        (Status.OPEN.value, row["id"]),
+                    )
+                    self._event(
+                        row["id"], when, "reopened", row["status"], Status.OPEN.value,
+                        f"Newly accepted: {_listed(added)}.",
+                    )  # fmt: skip
+                    reopened += 1
+                    continue
+                unchanged += 1
+                if gone or added:
                     parts = []
                     if gone:
                         parts.append(f"No longer accepted: {_listed(gone)}.")
@@ -437,9 +477,14 @@ class Store:
                     )  # fmt: skip
 
             if result.complete:
+                unread = tuple(f"{path}/" for path in result.unread)
                 for key, row in existing.items():
                     if key in drafts or row["status"] == Status.RESOLVED.value:
                         continue
+                    if unread and f"{json.loads(row['details']).get('file', '')}/".startswith(
+                        unread
+                    ):
+                        continue  # the file could not be read this time: not known to be fixed
                     self._db.execute(
                         "UPDATE findings SET status = ?, resolved_at = ? WHERE id = ?",
                         (Status.RESOLVED.value, when, row["id"]),
@@ -455,6 +500,26 @@ class Store:
         row = self._db.execute("SELECT id FROM assets WHERE target = ?", (target,)).fetchone()
         if row is not None:
             return int(row["id"])
+        scheme, found, rest = target.partition("://")
+        if kind == "endpoint" and found:
+            # A scan that failed before the protocol was detected is named
+            # auto://host:port. It is the same endpoint as tls://host:port.
+            if scheme == "auto":
+                row = self._db.execute(
+                    "SELECT id FROM assets WHERE kind = 'endpoint' "
+                    "AND substr(target, instr(target, '://') + 3) = ? ORDER BY id",
+                    (rest,),
+                ).fetchone()
+            else:
+                row = self._db.execute(
+                    "SELECT id FROM assets WHERE target = ?", (f"auto://{rest}",)
+                ).fetchone()
+                if row is not None:
+                    self._db.execute(
+                        "UPDATE assets SET target = ? WHERE id = ?", (target, row["id"])
+                    )
+            if row is not None:
+                return int(row["id"])
         return self._insert(
             "INSERT INTO assets (kind, target, created_at) VALUES (?, ?, ?)",
             (kind, target, when),

@@ -95,9 +95,10 @@ class Job:
 
     def view(self) -> dict[str, Any]:
         """Everything the progress display shows, for the page and for its live updates."""
-        if self.total:
-            detail = f"{self.done:,} of {self.total:,} {self.unit}"
-            detail += f" \u00b7 {100 * self.done // self.total}%"
+        done, total = self.done, self.total  # the job's thread may change them meanwhile
+        if total:
+            detail = f"{done:,} of {total:,} {self.unit}"
+            detail += f" \u00b7 {100 * done // total}%"
             remaining = self._remaining()
             if remaining:
                 detail += f" \u00b7 {remaining}"

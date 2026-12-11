@@ -31,6 +31,9 @@ _HOSTNAME = re.compile(
     r"(?=.{1,253}\Z)[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?"
     r"(\.[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)*\.?"
 )
+# Not host names: a wrong IPv4 address (256.1.1.1) and the short and hex number
+# forms (127.1, 0x7f.0.0.1) that the system resolver would quietly accept.
+_NUMERIC = re.compile(r"(.*\.)?(\d+|0[xX][0-9A-Fa-f]*)\.?")
 _TARGET = re.compile(
     r"(?:(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://)?"
     r"(?:\[(?P<v6>[0-9A-Fa-f:.]+)\]|(?P<host>[^\[\]:/@\s]+))"
@@ -77,13 +80,13 @@ def parse_target(text: str) -> Target:
     if not match:
         raise TargetError(f"cannot parse target {text!r}; expected [scheme://]host[:port]")
 
-    host = match["v6"] or match["host"]
+    host = (match["v6"] or match["host"]).lower()
     if match["v6"]:
         try:
             host = str(ipaddress.IPv6Address(host))
         except ValueError as exc:
             raise TargetError(f"invalid IPv6 address in {text!r}") from exc
-    elif not _is_ipv4(host) and not _HOSTNAME.fullmatch(host):
+    elif not _is_ipv4(host) and (not _HOSTNAME.fullmatch(host) or _NUMERIC.fullmatch(host)):
         raise TargetError(f"invalid host name in {text!r}")
 
     port = int(match["port"]) if match["port"] else None

@@ -58,7 +58,9 @@ _DIRECTIVES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^\s*(SSLProtocol)\s+([^#]+)", re.I), "protocols"),
     (re.compile(r"^\s*(SSLCipherSuite)\s+([^#]+)", re.I), "ciphers"),
     (re.compile(r"^\s*(SSLOpenSSLConfCmd\s+(?:Curves|Groups))\s+([^#]+)", re.I), "groups"),
-    (re.compile(r"\b(ssl-default-(?:bind|server)-curves|curves)\s+([\w:.-]+)"), "groups"),
+    (re.compile(r"\b(ssl-default-(?:bind|server)-curves)\s+([\w:.-]+)"), "groups"),
+    # HAProxy: "curves" is an option of a bind or server line, not a word of its own.
+    (re.compile(r"^\s*(?:bind|server)\s.*\s(curves)\s+([\w:.-]+)"), "groups"),
     (re.compile(r"\b(ssl-default-(?:bind|server)-ciphers)\s+(\S+)"), "ciphers"),
     (re.compile(r"\b(ssl-min-ver)\s+(\S+)"), "protocols"),
     (re.compile(r"\b(enabled-protocols|ssl\.protocol|sslProtocol)\s*[:=]\s*([^#]+)"), "protocols"),
@@ -91,19 +93,23 @@ def _tokens(value: str, separators: str) -> list[str]:
 
 
 def tls_config_hits(line: str, number: int, catalog: Catalog, rules: RuleSet) -> Iterator[Hit]:
+    if line.lstrip().startswith(("#", ";", "//")):
+        return  # commented out
     for pattern, kind in _DIRECTIVES:
         match = pattern.search(line)
         if not match:
             continue
         directive = " ".join(match[1].split())
         value = match[2]
+        # "Groups = ..." is also an everyday setting; only real group names count there.
+        known_only = kind == "openssl"
         if kind == "openssl":
             kind = "protocols" if directive.lower() == "minprotocol" else "groups"
         if kind == "protocols":
             for token in _tokens(value, r"[\s,]+"):
                 if token.startswith("-"):
                     continue
-                token = token.lstrip("+")
+                token = printable(token.lstrip("+"), 40)
                 algorithm = rules.lookup(token)
                 if algorithm is not None and algorithm.kind == "protocol":
                     yield Hit(
@@ -119,6 +125,8 @@ def tls_config_hits(line: str, number: int, catalog: Catalog, rules: RuleSet) ->
             for token in _tokens(value, r"[\s:,]+"):
                 key = _GROUP_ALIASES.get(token.lower(), token.lower())
                 if key in ("auto", "default") or not re.fullmatch(r"[\w.-]{2,40}", token):
+                    continue
+                if known_only and key not in by_name:
                     continue
                 yield Hit(
                     f"{directive}: {token}",
@@ -221,7 +229,7 @@ def ssh_public_key_hits(line: str, number: int, catalog: Catalog) -> Iterator[Hi
 
 # -- PEM: certificates and keys ----------------------------------------------------
 
-_PEM = re.compile(r"-----BEGIN ([A-Z0-9 ]{1,40})-----(.*?)-----END \1-----", re.S)
+_PEM_BEGIN = re.compile(r"-----BEGIN ([A-Z0-9 ]{1,40})-----")
 _HEADER_TYPES = {"RSA PRIVATE KEY": "RSA", "EC PRIVATE KEY": "EC", "DSA PRIVATE KEY": "DSA"}
 _OPENSSH_TYPES = (
     (b"ssh-rsa", "RSA"),
@@ -263,13 +271,35 @@ def _sized(rating: Rating | None, key_type: str) -> Rating | None:
     return _size_adjusted(rating, {"key_bits": int(parts[1]), "curve": None})
 
 
-def pem_hits(text: str, catalog: Catalog, rules: RuleSet) -> Iterator[Hit]:
-    for match in _PEM.finditer(text):
-        label, body = match[1], match[2]
-        line = text.count("\n", 0, match.start()) + 1
-        if len(body) > MAX_PEM_BLOCK:
+def _pem_blocks(text: str) -> Iterator[tuple[str, str, str, int]]:
+    """Label, body, whole block and line number of each PEM block of at most MAX_PEM_BLOCK.
+
+    Written as a search from each BEGIN over a bounded stretch: a file of
+    BEGIN lines with no END must not cost more than its length.
+    """
+    line, counted, at = 1, 0, 0
+    absent: dict[str, int] = {}  # label -> how far its END marker is known not to start
+    last = text.rfind("-----END ")
+    while True:
+        match = _PEM_BEGIN.search(text, at)
+        if match is None or match.end() > last:
+            return
+        closing = f"-----END {match[1]}-----"
+        limit = match.end() + MAX_PEM_BLOCK + len(closing)
+        end = text.find(closing, max(match.end(), absent.get(match[1], 0)), limit)
+        if end == -1:
+            absent[match[1]] = limit - len(closing) + 1
+            at = match.end()
             continue
-        block = match[0].encode("ascii", "replace")
+        line += text.count("\n", counted, match.start())
+        counted = match.start()
+        at = end + len(closing)
+        yield match[1], text[match.end() : end], text[match.start() : at], line
+
+
+def pem_hits(text: str, catalog: Catalog, rules: RuleSet) -> Iterator[Hit]:
+    for label, body, whole, line in _pem_blocks(text):
+        block = whole.encode("ascii", "replace")
 
         if label == "CERTIFICATE":
             yield from _certificate_hits(body, line, catalog)

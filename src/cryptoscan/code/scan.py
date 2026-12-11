@@ -10,7 +10,9 @@ cryptography is named, not every path by which it is reached.
 
 from __future__ import annotations
 
+import codecs
 import os
+import re
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
@@ -34,6 +36,9 @@ MAX_FILE_BYTES = 1024 * 1024
 MAX_FILES = 50_000
 MAX_LINE = 2000
 MAX_LINES_KEPT = 50
+MAX_PATH_SHOWN = 400
+MAX_UNREAD = 200  # unreadable files and folders remembered by name; beyond that the scan is partial
+_NEWLINE = re.compile(r"\r\n|\r|\n")
 IGNORE_MARKER = "cryptoscan:ignore"
 
 SKIP_DIRS = frozenset(
@@ -189,48 +194,57 @@ def scan_code(
     files = 0
     tally: Counter[str] = Counter()
     listed: list[Path] = []
-    for file in islice(_walk(root, exclude), MAX_FILES + 1):
+    missed = _Missed(base)
+    for file in islice(_walk(root, exclude, missed), MAX_FILES + 1):
         listed.append(file)
         if on_progress is not None and len(listed) % 50 == 1:
-            on_progress(len(listed), 0, file.parent.relative_to(base).as_posix(), {})
+            on_progress(len(listed), 0, _shown(file.parent.relative_to(base)), {})
     if len(listed) > MAX_FILES:
         result.complete = False
         result.notes.append(f"Stopped after {MAX_FILES} files; results are incomplete.")
         del listed[MAX_FILES:]
+    if exclude:
+        # Findings in the files left out are not known to be fixed.
+        result.complete = False
+        result.notes.append("Some files were excluded; findings in them are left as they were.")
     for position, file in enumerate(listed):
-        relative = file.relative_to(base).as_posix()
+        relative = _shown(file.relative_to(base))
         if on_progress is not None:
             on_progress(position, len(listed), relative, dict(tally))
         lowered = file.name.lower()
         if lowered.endswith(_KEYSTORES):
             keystores.append(relative)
             continue
-        text = _read_text(file)
+        text = _read_text(file, missed)
         if text is None:
             continue
         files += 1
         extension = file.suffix[1:].lower()
+        if lowered == ".env" or lowered.startswith(".env."):
+            extension = "env"  # ".env" has no suffix, and ".env.production" the wrong one
         if extension in _LANGUAGES:
             languages[_LANGUAGES[extension]] += 1
         declared = artefacts.declared_libraries(file.name, text, rules)
         if declared:
             libraries[relative] = declared
         for hit in _file_hits(file.name, extension, relative, text, catalog, rules):
-            entry = found.get((relative, hit.name))
+            # Each source of hits cleans what it takes from the file; this is the net under them.
+            name = printable(hit.name, 160)
+            entry = found.get((relative, name))
             if entry is None:
-                entry = found[(relative, hit.name)] = _Found(
+                entry = found[(relative, name)] = _Found(
                     hit.role,
                     hit.rating,
                     hit.rule,
-                    hit.evidence,
+                    printable(hit.evidence, 160),
                     details=hit.details,
                     components=hit.components,
                 )
-                severity = _observation(relative, hit.name, entry).severity
+                severity = _observation(relative, name, entry).severity
                 if severity is not Severity.NONE:
                     tally[severity.value] += 1
                     if on_finding is not None:
-                        on_finding(severity.value, hit.name, relative, hit.line)
+                        on_finding(severity.value, name, relative, hit.line)
             entry.count += 1
             if len(entry.lines) < MAX_LINES_KEPT and hit.line not in entry.lines:
                 entry.lines.append(hit.line)
@@ -244,6 +258,22 @@ def scan_code(
     if keystores:
         shown = ", ".join(sorted(keystores)[:10]) + (" ..." if len(keystores) > 10 else "")
         result.notes.append(f"Binary key stores were not inspected: {shown}")
+    if missed.folders:
+        skipped = ", ".join(
+            name + (f" ({count})" if count > 1 else "")
+            for name, count in sorted(missed.folders.items())
+        )
+        result.notes.append(f"Folders of dependencies and build output were not scanned: {skipped}")
+    if missed.large:
+        result.notes.append(f"Files larger than 1 MB were not read: {missed.large}")
+    if missed.unread:
+        result.notes.append(
+            f"Files or folders that could not be read: {len(missed.unread)}. "
+            "Findings in them are left as they were."
+        )
+        result.unread = sorted(set(missed.unread))[:MAX_UNREAD]
+        if len(missed.unread) > MAX_UNREAD or "." in missed.unread:
+            result.complete = False
     result.connections = files  # files read; shown as such for code assets
     result.duration_s = round(time.monotonic() - started, 3)
     return result
@@ -264,16 +294,53 @@ def _observation(relative: str, name: str, entry: _Found) -> Observation:
     return observe(entry.role, name, relative, entry.rating, details=details)
 
 
-def _walk(root: Path, exclude: Sequence[str]) -> Iterator[Path]:
+def _shown(path: Path) -> str:
+    """A path as it is reported: a file name can hold anything, terminal escapes included.
+
+    Letters of any language stay. Control characters, characters that reorder the
+    text around them and bytes that are not text become ``?``.
+    """
+    text = path.as_posix()
+    cleaned = "".join(ch if ch.isprintable() else "?" for ch in text[:MAX_PATH_SHOWN])
+    return cleaned + ("..." if len(text) > MAX_PATH_SHOWN else "")
+
+
+@dataclass
+class _Missed:
+    """What a scan did not look at, for the notes and for the store."""
+
+    base: Path
+    unread: list[str] = field(default_factory=list)  # as reported, relative to ``base``
+    folders: Counter[str] = field(default_factory=Counter)  # skipped by name
+    large: int = 0
+
+    def failed(self, path: str | Path | None) -> None:
+        try:
+            self.unread.append(_shown(Path(path or self.base).relative_to(self.base)))
+        except ValueError:
+            self.unread.append(".")
+
+
+def _walk(root: Path, exclude: Sequence[str], missed: _Missed) -> Iterator[Path]:
     if root.is_file():
         yield root
         return
-    for directory, subdirs, names in os.walk(root, followlinks=False):
-        subdirs[:] = sorted(
-            d
-            for d in subdirs
-            if d not in SKIP_DIRS and not os.path.islink(os.path.join(directory, d))
-        )
+
+    def unlisted(error: OSError) -> None:
+        missed.failed(error.filename)
+
+    for directory, subdirs, names in os.walk(root, followlinks=False, onerror=unlisted):
+        kept = []
+        for d in sorted(subdirs):
+            full = os.path.join(directory, d)
+            # A junction is the Windows link that islink() does not report.
+            if os.path.islink(full) or os.path.isjunction(full):
+                continue
+            if d.lower() in SKIP_DIRS:  # file systems here do not tell Build from build
+                missed.folders[d.lower()] += 1
+                continue
+            kept.append(d)
+        subdirs[:] = kept
         for name in sorted(names):
             file = Path(directory, name)
             relative = file.relative_to(root).as_posix()
@@ -284,23 +351,33 @@ def _walk(root: Path, exclude: Sequence[str]) -> Iterator[Path]:
             yield file
 
 
-def _read_text(file: Path) -> str | None:
+def _read_text(file: Path, missed: _Missed) -> str | None:
     try:
-        if not file.is_file() or file.stat().st_size > MAX_FILE_BYTES:
+        if not file.is_file():
+            return None
+        if file.stat().st_size > MAX_FILE_BYTES:
+            missed.large += 1
             return None
         data = file.read_bytes()
     except OSError:
+        missed.failed(file)
         return None
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", "replace")  # usual for PowerShell and .NET files on Windows
     if b"\x00" in data[:4096]:
         return None
-    return data.decode("utf-8", "replace")
+    return data.decode("utf-8-sig", "replace")
 
 
 def _rule_name(file_name: str) -> str:
     """Normalise names such as ``Dockerfile.prod`` so rules can list ``Dockerfile``."""
     lowered = file_name.lower()
     for kind in ("Dockerfile", "Containerfile", "Makefile"):
-        if lowered.startswith(kind.lower()) or lowered.endswith("." + kind.lower()):
+        if (
+            lowered == kind.lower()
+            or lowered.startswith(kind.lower() + ".")
+            or lowered.endswith("." + kind.lower())
+        ):
             return kind
     return file_name
 
@@ -325,7 +402,8 @@ def _file_hits(
     suites = "TLS_" in text
     if not (applicable or suites or config or ssh_config or ssh_keys):
         return
-    for number, line in enumerate(text.splitlines(), 1):
+    # Not splitlines(): it also breaks at form feeds and the like, which no editor counts.
+    for number, line in enumerate(_NEWLINE.split(text), 1):
         if len(line) > MAX_LINE or IGNORE_MARKER in line:
             continue
         for rule in applicable:

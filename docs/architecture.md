@@ -30,7 +30,7 @@ folders ──────────> code scanner (rules + artefact detectors
 | `code/scan.py` | Walk a source tree, apply rules line by line, group hits into findings. |
 | `code/artefacts.py` | TLS and SSH configuration, PEM certificates and keys, dependency manifests. |
 | `web/server.py` | Local HTTP server: access control, routing, forms. |
-| `web/pages.py`, `web/static/` | HTML, styling, and one small script that updates scan progress. |
+| `web/pages.py`, `web/static/` | HTML, styling, and one small script that updates scan progress and tells CryptoScan a page is open. |
 | `web/jobs.py` | Scans started from the web interface, one at a time, in a background thread. |
 
 A probe is a function `(Target, Dialer, Catalog) -> EndpointResult`, listed in
@@ -132,7 +132,25 @@ follows symbolic links, and stops at 50,000 files.
 `cryptoscan serve` runs Python's standard `http.server` on 127.0.0.1. Pages are
 rendered on the server as plain HTML with one stylesheet and no front-end
 build. One small script polls `/jobs/<id>.json` to update the progress of a
-running scan; without it the page falls back to reloading itself. Each request opens its own SQLite
+running scan; without it the page falls back to reloading itself. The same
+script calls `/alive` from every open page: started without a terminal on
+Windows, CryptoScan stops by itself about an hour after the last page is
+closed. Only signed-in requests count as a page being open. The wait is that
+long because a browser puts a tab it has not shown for a while to sleep, and a
+sleeping tab calls nothing: a shorter wait stopped CryptoScan under tabs that
+were still open. The Mac app instead runs a Tk event loop on its main thread
+(`web/macapp.py`), which puts it in the Dock and lets macOS open it again
+while it runs. Quit from the Dock during a scan or with the folder dialog open
+does not stop it: it opens the page that asks first (`/quit`).
+
+The two platforms differ on purpose. The idle stop exists only so that a
+program nobody can see is not left running. On a Mac the Dock icon shows that
+it is running and offers Quit, and an app that left the Dock by itself would
+surprise its user, so the Mac app has no idle stop. On Windows nothing is
+visible, so the timer is the safeguard. `cryptoscan serve` has no idle stop
+either: its terminal shows that it is running.
+
+Each request opens its own SQLite
 connection. A scan runs in one background thread and writes results as they
 arrive. See
 [security-design.md](security-design.md) for the access model.

@@ -6,6 +6,51 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A finding marked as an accepted risk or a false positive is opened again
+  when a scan finds a weak option the endpoint did not accept before.
+- A scan that some connections did not answer is reported as incomplete, and
+  an incomplete scan adds to an endpoint's weak options but removes none.
+- `cryptoscan code --exclude` no longer marks findings in the excluded files
+  as resolved.
+- Code scan notes name the folders that were skipped (`node_modules`, `build`
+  and the like, now whatever their case) and count the files over 1 MB.
+
+### Fixed
+
+- TLS: a malformed certificate, or a connection closed after the ServerHello,
+  no longer hides the versions and cipher suites already seen.
+- TLS: a rating changed in Settings now reaches the quantum readiness verdict;
+  a TLS 1.2 ECDSA handshake signature is no longer rated by a curve it does
+  not name.
+- A host name with several addresses is tried on each until one answers
+  (`localhost` on Windows resolved to IPv6 first and was reported unreachable).
+- `example.com/` is an endpoint again, not a network; `256.1.1.1`, `127.1`
+  and similar are refused; host names are compared without regard to case.
+- A scan that failed before the protocol was detected no longer creates a
+  second asset named `auto://...`.
+- SSH catalogue: `gss-group1-sha1-*`, `gss-group14-sha1-*`, `x509v3-ssh-dss`
+  and `x509v3-ssh-rsa` were rated as sound.
+- Settings: a rating for one algorithm wins over one for its family, and a
+  classical rating given by hand replaces the curve and key size judgement.
+- Code scan: a file or folder that cannot be read keeps its findings instead
+  of resolving them; Windows junctions are not followed; UTF-16 files and
+  `.env` files are read; line numbers match the editor's; a file of `BEGIN`
+  lines can no longer stall the scan.
+- Code scan: everyday settings (`Groups = admins`, the word "curves") and
+  commented-out lines are no longer reported as TLS settings; Go Triple DES,
+  Java `SHA` and `PBEWithMD5AndDES` are rated correctly, and checksums such
+  as CRC32 are not reported as unknown algorithms.
+- Web: a cookie set by another program on this computer no longer signs the
+  user out; selecting 50 or more assets works; error pages shown before
+  sign-in do not say where the data is kept; stalled connections time out.
+- Command line: output redirected to a file on Windows no longer fails on
+  file names outside the ANSI code page; a targets file saved as UTF-16 or
+  with a byte order mark is handled; `--timeout nan` is refused.
+
+## [0.1.0] - 2026-12-10
+
 ### Added
 
 - Assistant link: a finding and the Help page show a message to paste to an AI
@@ -72,6 +117,14 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- The Mac app sits in the Dock while it runs, where it can be seen and quit.
+  Quitting it during a scan asks first.
+- On Windows, where nothing shows that it is running, CryptoScan stops by
+  itself about an hour after its last browser tab is closed or put to sleep
+  by the browser (never during a scan). A page left open says so when CryptoScan has stopped.
+- A tab that CryptoScan did not open (an old tab, a typed address) gets a
+  plain page saying to start CryptoScan again, instead of a bare "Forbidden"
+  that named a terminal command.
 - New look for the web interface: a sidebar, layered panels in light and dark,
   and one accent colour. Each rating has a shape as well as a colour (disc:
   vulnerable, triangle: caution, square: safe, ring: not known). The dashboard
@@ -80,6 +133,8 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- Starting the Mac app while it was already running failed with "the
+  application is not running" (error -600) instead of opening it again.
 - On a Mac the folder window is the system's own. The previous one opened
   partly off the screen and could be neither moved nor closed.
 - The **Choose a folder** button says "Opening the folder window ..." while it

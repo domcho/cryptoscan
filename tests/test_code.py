@@ -154,7 +154,10 @@ def test_nestjs_typescript(tmp_path: Path) -> None:
     assert "RSA encryption (crypto.publicEncrypt / privateDecrypt)" in names(result)
     assert find(result, file, "TLS version: TLSv1.2").role is Role.PROTOCOL
     assert find(result, file, "WebCrypto: ECDSA").role is Role.AUTHENTICATION
-    assert result.notes == ["Crypto libraries declared in package.json: @nestjs/jwt, jose"]
+    assert result.notes == [
+        "Crypto libraries declared in package.json: @nestjs/jwt, jose",
+        "Folders of dependencies and build output were not scanned: dist, node_modules",
+    ]
 
 
 def test_php(tmp_path: Path) -> None:
@@ -325,6 +328,43 @@ def test_hostile_content_is_harmless(tmp_path: Path) -> None:
     result = scan_code(tmp_path)
     assert result.reachable
     assert all("\x1b" not in o.name for o in result.observations)
+
+
+def test_escape_sequences_in_a_config_value_do_not_reach_the_report(tmp_path: Path) -> None:
+    from cryptoscan.report import TextReport
+
+    escape = chr(27)
+    write(tmp_path, "zz.conf", f"ssl_protocols SSLv3{escape}[2J{escape}[3J{escape}[m TLSv1.3;\n")
+    result = scan_code(tmp_path)
+    names = [o.name for o in result.observations]
+    assert "ssl_protocols: SSLv3?[2J?[3J?[m" in names and "ssl_protocols: TLSv1.3" in names
+    shown = TextReport(color=False, issues_only=False).code(result)
+    assert escape not in shown and escape not in repr(result.observations)
+
+
+def test_escape_sequences_in_a_file_name_do_not_reach_the_report(tmp_path: Path) -> None:
+    from cryptoscan.code.scan import MAX_PATH_SHOWN, _shown
+    from cryptoscan.report import TextReport
+
+    escape = chr(27)
+    hostile = f"keys/{escape}[2J{escape}[H 0 files read\n{chr(0x202E)}{chr(0xDCFF)}.p12"
+    assert _shown(Path(hostile)) == "keys/?[2J?[H 0 files read???.p12"
+    assert _shown(Path("src/r\u00e9sum\u00e9/\u9375.py")) == "src/r\u00e9sum\u00e9/\u9375.py"
+    assert _shown(Path("a" * 500)) == "a" * MAX_PATH_SHOWN + "..."
+    if sys.platform == "win32":
+        return  # Windows does not allow such a name
+    for name in (f"store{escape}[2J.p12", f"dir{escape}[2J/weak{escape}[3J.py"):
+        write(tmp_path, name, "hashlib.md5(b'x')\n")
+    seen: list[str] = []
+    result = scan_code(
+        tmp_path,
+        on_progress=lambda done, total, where, tally: seen.append(where),
+        on_finding=lambda severity, name, where, line: seen.append(where),
+    )
+    shown = TextReport(color=False, issues_only=False).code(result)
+    assert "store?[2J.p12" in shown and "dir?[2J/weak?[3J.py" in shown
+    assert escape not in shown and escape not in "".join(seen)
+    assert escape not in repr(result.observations)
 
 
 def test_missing_path_and_single_file(tmp_path: Path) -> None:

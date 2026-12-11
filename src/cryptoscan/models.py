@@ -133,6 +133,8 @@ class EndpointResult:
     certificates: list[dict[str, Any]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     complete: bool = True  # False if the scan was cut short; absence then proves nothing
+    # Code scans: files and folders that could not be read. Nothing is known about them.
+    unread: list[str] = field(default_factory=list)
     connections: int = 0
     duration_s: float = 0.0
     scanned_at: str = ""

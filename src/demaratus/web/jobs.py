@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import ipaddress
+import socket
+import sys
 import threading
 import time
 from collections import deque
@@ -12,10 +15,16 @@ from pathlib import Path
 from typing import Any
 
 from demaratus.code import scan_code
-from demaratus.discover import DEFAULT_MAX_HOSTS, NOTHING_OPEN, resolve_targets
+from demaratus.discover import (
+    DEFAULT_MAX_HOSTS,
+    NOTHING_OPEN,
+    expand_network,
+    is_network,
+    resolve_targets,
+)
 from demaratus.models import EndpointResult, Severity
 from demaratus.policy import PolicyError
-from demaratus.probes.target import Target, TargetError
+from demaratus.probes.target import Target, TargetError, parse_target
 from demaratus.scanner import ScanOptions, scan_targets
 from demaratus.store import Store, StoreError
 
@@ -23,6 +32,12 @@ MAX_TARGETS = 256
 MAX_LOG = 500
 KEEP_JOBS = 20
 RECENT = 8  # lines in the feed of what was just found
+# macOS lets an app reach the local network only once its user has allowed it,
+# and until then every connection there fails as if nothing were listening.
+LOCAL_NETWORK_HINT = (
+    "On a Mac, also check that Demaratus is allowed in System Settings, "
+    "Privacy & Security, Local Network"
+)
 
 
 class JobBusy(Exception):
@@ -32,6 +47,36 @@ class JobBusy(Exception):
 def _shown(target: Target) -> str:
     """A target as shown to the user; the protocol is omitted until it has been detected."""
     return str(target).removeprefix("auto://")
+
+
+def _on_local_network(host: str) -> bool:
+    """True if ``host`` is, or may resolve to, an address on a local network."""
+    try:
+        addresses = [ipaddress.ip_address(host)]
+    except ValueError:
+        try:
+            found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+            addresses = [ipaddress.ip_address(str(info[4][0]).split("%")[0]) for info in found]
+        except (OSError, ValueError):
+            return True  # names on the local network do not resolve either without the permission
+    return any(
+        (address.is_private or address.is_link_local) and not address.is_loopback
+        for address in addresses
+    )
+
+
+def local_network_hint(specs: Sequence[str], platform: str = sys.platform) -> str:
+    """The hint to add when nothing could be reached, or "" if it does not apply."""
+    if platform != "darwin":
+        return ""
+    for spec in specs:
+        try:
+            host = expand_network(spec)[0] if is_network(spec) else parse_target(spec).host
+        except (TargetError, IndexError):
+            continue
+        if _on_local_network(host):
+            return LOCAL_NETWORK_HINT
+    return ""
 
 
 def _now() -> str:
@@ -219,8 +264,9 @@ class JobRunner:
             on_progress=searching,
             on_silent=silent,
         )
+        hint = local_network_hint(specs)
         if not targets:
-            raise TargetError(NOTHING_OPEN)
+            raise TargetError(f"{NOTHING_OPEN}. {hint}" if hint else NOTHING_OPEN)
         if len(targets) > MAX_TARGETS:
             raise TargetError(f"{len(targets)} endpoints found; the limit is {MAX_TARGETS}")
         job.say(f"Scanning {len(targets)} endpoint{'s' if len(targets) != 1 else ''} ...")
@@ -228,7 +274,7 @@ class JobRunner:
         phase = "Scanning endpoints"
         write = threading.Lock()
         busy: list[str] = []
-        finished = 0
+        finished = reached = 0
 
         def show() -> None:
             job.progress(
@@ -244,10 +290,11 @@ class JobRunner:
                     show()
 
             def save(result: EndpointResult) -> None:
-                nonlocal finished
+                nonlocal finished, reached
                 with write:
                     self._record(job, store, result)
                     finished += 1
+                    reached += result.reachable
                     # The probe may have named the protocol (auto -> tls), so match by address.
                     address = result.target.split("://", 1)[-1]
                     busy[:] = [name for name in busy if name.split("://", 1)[-1] != address]
@@ -261,6 +308,8 @@ class JobRunner:
 
             show()
             scan_targets(targets, ScanOptions(), on_result=save, on_start=begin)
+        if hint and not reached:
+            job.say(f"Nothing could be reached. {hint}.")
 
     def _run_code(self, job: Job, paths: list[Path]) -> None:
         with Store(self._db_path) as store:

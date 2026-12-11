@@ -4,6 +4,14 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-11
+
+### Added
+
+- On a Mac, when a scan of a local network reaches nothing, the scan page
+  points to the Local Network setting in System Settings, which decides
+  whether Demaratus may connect to devices there.
+
 ## [0.3.0] - 2026-12-11
 
 ### Changed

@@ -90,9 +90,9 @@ with a browser. [install.sh](install.sh) is short enough to read first.
    scroll down to "Demaratus was blocked", click **Open Anyway** and confirm.
 
 Either way, macOS asks once whether Demaratus may find devices on your local
-network: click **Allow**. Scans of your own network need it. To change the
-answer later, open **System Settings**, **Privacy & Security**, **Local
-Network**.
+network: click **Allow**. Scans of your own network need it, and one started
+before you answer finds nothing: run it again. To change the answer later,
+open **System Settings**, **Privacy & Security**, **Local Network**.
 
 Demaratus opens in your browser. It has no window of its own, but it sits in
 the Dock while it runs: click its icon to open it again, and quit it there.

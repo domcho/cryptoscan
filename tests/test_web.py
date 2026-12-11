@@ -1059,3 +1059,18 @@ def test_assistant_link(web: Client, ssh_server: Callable[..., TcpServer], tmp_p
     code = json.loads(agent.get(urlsplit(found[0]["url"]).path)[2])
     assert Path(code["file"]) == repo / "app.py" and code["lines"] == [2]
     assert code["todays_attacks"] == "weak"
+
+
+def test_local_network_hint_is_for_a_mac_and_a_local_address() -> None:
+    from demaratus.web.jobs import LOCAL_NETWORK_HINT, local_network_hint
+
+    for specs in (
+        ["192.168.1.10"],
+        ["10.0.0.0/30"],
+        ["ssh://10.0.0.5:2222"],
+        ["8.8.8.8", "[fe80::1]"],
+    ):
+        assert local_network_hint(specs, "darwin") == LOCAL_NETWORK_HINT
+        assert local_network_hint(specs, "win32") == ""
+    for specs in (["8.8.8.8"], ["127.0.0.1"], ["[2001:4860:4860::8888]:443"], ["not a target"]):
+        assert local_network_hint(specs, "darwin") == ""

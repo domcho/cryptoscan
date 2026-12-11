@@ -1,3 +1,3 @@
 """Demaratus: find cryptography that is weak today or vulnerable to quantum attack."""
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"

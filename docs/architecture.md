@@ -157,5 +157,16 @@ either: its terminal shows that it is running.
 
 Each request opens its own SQLite
 connection. A scan runs in one background thread and writes results as they
-arrive. See
+arrive.
+
+The database keeps two records of scanning. A *run* (table `runs`) is one scan
+as a person asked for it: the targets or folders given, the ports, when it
+started and finished, and how it ended. The `scans` table holds what a run
+recorded for each asset it covered, linked to the run by `run_id`. The History
+page and `demaratus history` read the runs. A run is created when the scan
+starts, so a scan that reaches nothing still appears, and one left unfinished
+by a Demaratus that stopped is closed as failed at the next scan. Deleting a
+run removes it from the history and clears `run_id` on its scans; on request it
+also deletes the assets that no other run covers, with their findings. Scans
+recorded before the history existed belong to no run. See
 [security-design.md](security-design.md) for the access model.

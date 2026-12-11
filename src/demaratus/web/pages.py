@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html
 from collections.abc import Iterable, Sequence
+from datetime import datetime
 from typing import Any
 from urllib.parse import urlencode
 
@@ -75,7 +76,13 @@ def e(value: object) -> str:
 
 
 def when(iso: str | None) -> str:
-    return e(iso.replace("T", " ")[:16]) if iso else "&ndash;"
+    """A stored time (UTC) as the local date and time of this computer, to the minute."""
+    if not iso:
+        return "&ndash;"
+    try:
+        return e(datetime.fromisoformat(iso).astimezone().strftime("%Y-%m-%d %H:%M"))
+    except ValueError:
+        return e(iso.replace("T", " ")[:16])
 
 
 def badge(text: str, tone: str, kind: str = "") -> str:
@@ -150,6 +157,7 @@ _ICONS = {
     "findings": '<path d="M12 4 21 19.5H3Z" /><path d="M12 10v4M12 17h.01" />',
     "scan": '<circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" />'
     '<path d="M12 12 18.4 5.6" />',
+    "history": '<circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" />',
     "settings": '<path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" />'
     '<circle cx="9" cy="17" r="2" />',
     "help": '<circle cx="12" cy="12" r="9" />'
@@ -180,6 +188,7 @@ def layout(
         ("/assets", "Assets", "assets"),
         ("/findings", "Findings", "findings"),
         ("/scan", "Scan", "scan"),
+        ("/history", "History", "history"),
         ("/settings", "Settings", "settings"),
         ("/help", "Help", "help"),
     )
@@ -554,7 +563,7 @@ def asset_page(
             ]
             for s in scans
         ]
-        parts.append("<h2>Scan history</h2>" + table(["When (UTC)", "Result", "Highest"], rows))
+        parts.append("<h2>Scan history</h2>" + table(["When", "Result", "Highest"], rows))
     return layout(asset["label"] or asset["target"], "".join(parts), active="assets", db=db)
 
 
@@ -923,7 +932,7 @@ def finding_page(f: dict[str, Any], csrf: str, db: str, prompt: str = "") -> str
         f"{parts_table}"
         f"<h2>What to do</h2><ul>{tips}</ul>{assist}"
         f"<h2>Track</h2>{form}"
-        "<h2>History</h2>" + table(["When (UTC)", "Event", "Change", "Comment"], history)
+        "<h2>History</h2>" + table(["When", "Event", "Change", "Comment"], history)
     )
     return layout(f"Finding #{fid}", body, active="findings", db=db)
 
@@ -1010,9 +1019,184 @@ def scan_page(
             ]
             for job in jobs
         ]
-        recent = "<h2>Recent scans</h2>" + table(["", "Type", "What", "State", "Started"], rows)
+        recent = (
+            "<h2>Recent scans</h2>"
+            + table(["", "Type", "What", "State", "Started"], rows)
+            + '<p class="muted small">Every scan that has run is listed in '
+            '<a href="/history">History</a>.</p>'
+        )
     body = f"<h1>Scan</h1>{notice}<div class=cards>{network}{code}</div>{recent}"
     return layout("Scan", body, active="scan", db=db)
+
+
+# -- history ------------------------------------------------------------------------
+
+
+def _run_state(run: dict[str, Any]) -> str:
+    state = str(run["state"])
+    return badge(state.capitalize(), {"done": "good", "failed": "bad"}.get(state, "warn"))
+
+
+def _run_what(run: dict[str, Any], limit: int = 0) -> str:
+    """What a run was asked to scan. ``limit``: cut to that many characters for a list."""
+    request = run["request"]
+    text = ", ".join(str(item) for item in request.get("targets") or request.get("paths") or [])
+    if limit and len(text) > limit:
+        text = text[: limit - 1].rstrip(", ") + " \u2026"
+    ports = request.get("ports") or []
+    if limit and ports and tuple(ports) != DEFAULT_PORTS:
+        shown = ",".join(str(port) for port in ports[:8]) + (" \u2026" if len(ports) > 8 else "")
+        return f'{e(text)} <span class="muted small">ports {e(shown)}</span>'
+    return e(text)
+
+
+def history_page(runs: list[dict[str, Any]], db: str) -> str:
+    """Every scan that has run, newest first."""
+    if not runs:
+        content = (
+            "<div class=empty><p>No scans yet. Every scan you run is listed here, with what was "
+            'scanned and when.</p><p><a class=button href="/scan">Start a scan</a></p></div>'
+        )
+        return layout("History", f"<h1>History</h1>{content}", active="history", db=db)
+    rows = []
+    for run in runs:
+        rid = int(run["id"])
+        covered = int(run["assets"])
+        reached = (
+            f"{covered}"
+            if run["reached"] == covered
+            else f'{covered} <span class="muted small">({int(run["reached"])} reached)</span>'
+        )
+        rows.append(
+            [
+                f'<a class=nw href="/history/{rid}">Scan #{rid}</a>',
+                f"<span class=nw>{when(run['started_at'])}</span>",
+                "Code" if run["kind"] == "code" else "Network",
+                _run_what(run, 90),
+                _run_state(run),
+                reached,
+                f"{int(run['new'])}",
+                f'<a class="nw danger-link" href="/history/{rid}/delete">Delete</a>',
+            ]
+        )
+    body = "<h1>History</h1><p class=muted>Every scan that has run, newest first.</p>" + table(
+        [
+            "",
+            "Started",
+            "Type",
+            "What was scanned",
+            "Result",
+            "Assets",
+            "New findings",
+            "",
+        ],
+        rows,
+    )
+    return layout("History", body, active="history", db=db)
+
+
+def run_page(run: dict[str, Any], db: str) -> str:
+    """One scan from the history: what was asked for and what it covered."""
+    rid = int(run["id"])
+    request = run["request"]
+    parts = [f"<h1>Scan #{rid} {_run_state(run)}</h1>"]
+    facts = [
+        ("Type", "Code" if run["kind"] == "code" else "Network"),
+        ("What was scanned", _run_what(run)),
+    ]
+    if request.get("ports"):
+        facts.append(("Ports tried", e(",".join(str(port) for port in request["ports"]))))
+    facts.append(("Started", when(run["started_at"])))
+    facts.append(("Finished", when(run["finished_at"])))
+    rows = "".join(f"<tr><th>{e(name)}</th><td>{value}</td></tr>" for name, value in facts)
+    parts.append(
+        f'<div class="scroll facts-wrap"><table class="facts"><tbody>{rows}</tbody></table></div>'
+    )
+    if run["state"] == "running":
+        parts.append(
+            f'<p class="notice">This scan is running. <a href="/jobs/{rid}">Watch its progress'
+            "</a></p>"
+        )
+    if run["error"]:
+        parts.append(f'<p class="notice bad">{e(run["error"])}</p>')
+    parts.append(
+        f"<p><b>{int(run['new'])}</b> new findings, <b>{int(run['reopened'])}</b> reopened, "
+        f"<b>{int(run['resolved'])}</b> resolved.</p>"
+    )
+    covered = run["covered"]
+    if covered:
+        covered_rows = [
+            [
+                f'<a href="/assets/{int(c["asset_id"])}">'
+                f"{asset_title(c['target'], c['label'])}</a>",
+                "Code" if c["kind"] == "code" else "Endpoint",
+                verdict_badge(c)
+                if c["reachable"]
+                else f'<span class="muted">Not reached: {e(c["error"])}</span>',
+                severity_badge(c["max_severity"]) if c["reachable"] else "",
+            ]
+            for c in covered
+        ]
+        parts.append(
+            "<h2>What it covered</h2>"
+            + table(["Asset", "Type", "Quantum readiness", "Highest severity"], covered_rows)
+        )
+    else:
+        parts.append("<p class=muted>No assets are recorded for this scan.</p>")
+    if run["state"] != "running":
+        parts.append(
+            f'<p class=actions><a class="button quiet danger" href="/history/{rid}/delete">'
+            'Delete this scan</a> <a class="button quiet" href="/history">Back to History</a></p>'
+        )
+    return layout(f"Scan #{rid}", "".join(parts), active="history", db=db)
+
+
+def confirm_delete_run(run: dict[str, Any], only: list[dict[str, Any]], csrf: str, db: str) -> str:
+    """Asks before deleting a scan from the history, and whether its assets go too.
+
+    ``only``: the assets that this scan covered and no other scan in the history did.
+    """
+    rid = int(run["id"])
+    shared = int(run["assets"]) - len(only)
+    findings = sum(int(asset["findings"]) for asset in only)
+    parts = [
+        f"<h1>Delete scan #{rid} from the history?</h1>"
+        f"<p>{'Code' if run['kind'] == 'code' else 'Network'} scan of <b>{_run_what(run, 300)}"
+        f"</b>, started {when(run['started_at'])}.</p>"
+        f'<form method=post action="/history/{rid}/delete">{_csrf(csrf)}'
+    ]
+    if only:
+        parts.append(
+            "<p>The assets it covered and their findings stay, unless you tick the box.</p>"
+            "<label class=check><input type=checkbox name=assets value=yes> "
+            f"Also delete the {_plural(len(only), 'asset')} that only this scan covered, with "
+            f"{_plural(findings, 'finding')}</label>"
+            + table(
+                ["Asset", "Type", "Findings"],
+                [
+                    [
+                        asset_title(a["target"], a["label"]),
+                        "Code" if a["kind"] == "code" else "Endpoint",
+                        f"{int(a['findings'])}",
+                    ]
+                    for a in only
+                ],
+            )
+        )
+    else:
+        parts.append("<p>This removes the scan from the history only.</p>")
+    if shared:
+        parts.append(
+            f"<p>{_plural(shared, 'asset')} of this scan {'was' if shared == 1 else 'were'} also "
+            "covered by another scan in the history. "
+            f"{'It is' if shared == 1 else 'They are'} kept either way.</p>"
+        )
+    parts.append(
+        "<p>It cannot be undone.</p>"
+        "<div class=actions><button class=danger>Delete</button> "
+        f'<a class="button quiet" href="/history/{rid}">Cancel</a></div></form>'
+    )
+    return layout("Delete scan", "".join(parts), active="history", db=db)
 
 
 def _tally(found: dict[str, int]) -> str:
@@ -1045,6 +1229,10 @@ def job_page(job: Job, db: str) -> str:
             parts.append(f"<h2>Scanned</h2><ul>{links}</ul>")
         log = "\n".join(job.log[-200:])
         parts.append(f"<h2>Log</h2><pre>{e(log)}</pre>")
+        parts.append(
+            f'<p class="muted small">This scan is kept in <a href="/history/{job.id}">History'
+            "</a>.</p>"
+        )
     return layout(
         f"Scan #{job.id}",
         "".join(parts),

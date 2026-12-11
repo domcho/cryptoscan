@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import socket
 import sys
@@ -85,7 +86,7 @@ def _now() -> str:
 
 @dataclass
 class Job:
-    id: int
+    id: int  # also the id of its run in the scan history
     kind: str  # "network" or "code"
     title: str
     state: str = "running"  # running | done | failed
@@ -172,7 +173,7 @@ class JobRunner:
         self._db_path = db_path
         self._lock = threading.Lock()
         self._jobs: list[Job] = []
-        self._next_id = 1
+        self._interrupted = False
 
     def jobs(self) -> list[Job]:
         with self._lock:
@@ -186,22 +187,28 @@ class JobRunner:
         with self._lock:
             return next((job for job in self._jobs if job.state == "running"), None)
 
-    def _start(self, kind: str, title: str) -> Job:
+    def _start(self, kind: str, title: str, request: dict[str, Any]) -> Job:
         with self._lock:
             if any(job.state == "running" for job in self._jobs):
                 raise JobBusy("a scan is already running; wait for it to finish")
-            job = Job(self._next_id, kind, title)
-            self._next_id += 1
+            with Store(self._db_path) as store:
+                if not self._interrupted:
+                    # Runs that an earlier Demaratus left unfinished when it stopped.
+                    store.interrupt_runs()
+                    self._interrupted = True
+                job = Job(store.start_run(kind, request), kind, title)
             self._jobs = [*self._jobs[-(KEEP_JOBS - 1) :], job]
             return job
 
     def start_network(self, specs: Sequence[str], ports: Sequence[int]) -> Job:
-        job = self._start("network", ", ".join(specs)[:120])
+        request = {"targets": list(specs), "ports": list(ports)}
+        job = self._start("network", ", ".join(specs)[:120], request)
         self._launch(job, lambda: self._run_network(job, list(specs), tuple(ports)))
         return job
 
     def start_code(self, paths: Sequence[Path]) -> Job:
-        job = self._start("code", ", ".join(str(p) for p in paths)[:120])
+        request = {"paths": [str(p) for p in paths]}
+        job = self._start("code", ", ".join(str(p) for p in paths)[:120], request)
         self._launch(job, lambda: self._run_code(job, list(paths)))
         return job
 
@@ -216,11 +223,21 @@ class JobRunner:
                 job.error, job.state = f"internal error: {exc.__class__.__name__}", "failed"
             finally:
                 job.finished_at = _now()
+                # The history is a record, not part of the scan: failing to write it
+                # must not turn a finished scan into a failed one.
+                with contextlib.suppress(StoreError, OSError), Store(self._db_path) as store:
+                    store.finish_run(
+                        job.id,
+                        error=job.error if job.state == "failed" else None,
+                        new=job.new,
+                        reopened=job.reopened,
+                        resolved=job.resolved,
+                    )
 
         threading.Thread(target=run, name=f"demaratus-job-{job.id}", daemon=True).start()
 
     def _record(self, job: Job, store: Store, result: EndpointResult) -> None:
-        changes = store.record_scan(result)
+        changes = store.record_scan(result, job.id)
         job.new += changes.new
         job.reopened += changes.reopened
         job.resolved += changes.resolved

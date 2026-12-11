@@ -59,6 +59,39 @@ def cmd_assets(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_request(run: dict[str, Any]) -> str:
+    """What a run was asked to scan, in one line."""
+    request = run["request"]
+    return ", ".join(request.get("targets") or request.get("paths") or [])
+
+
+def cmd_history(args: argparse.Namespace) -> int:
+    with _open(args) as store:
+        runs = store.runs()
+    if args.format == "json":
+        _emit(json.dumps(runs, indent=2))
+        return 0
+    if not runs:
+        _emit("No scans recorded yet. Run: demaratus scan <target> --save")
+        return 0
+    rows = [["ID", "Started", "Type", "Scanned", "Result", "Assets", "New", "Resolved"]]
+    for run in runs:
+        rows.append(
+            [
+                str(run["id"]),
+                run["started_at"],
+                run["kind"],
+                run_request(run),
+                run["state"] + (f" ({run['error']})" if run["error"] else ""),
+                str(run["assets"]),
+                str(run["new"]),
+                str(run["resolved"]),
+            ]
+        )
+    _emit(_table(rows))
+    return 0
+
+
 def cmd_findings(args: argparse.Namespace) -> int:
     if args.all:
         statuses = None

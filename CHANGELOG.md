@@ -4,6 +4,28 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-11
+
+### Added
+
+- Scan history. Every scan is kept with when it ran, what was asked for
+  (addresses, networks and ports, or folders), how it ended and the assets it
+  covered, including scans that found nothing. The **History** page lists
+  them and `demaratus history` does the same on the command line. The history
+  starts with this version: earlier scans are not listed, and their assets
+  and findings are unchanged.
+- A scan can be deleted from the history, with the choice to delete the
+  assets that only that scan covered, and their findings, at the same time.
+
+### Changed
+
+- Times in the web interface are shown in the computer's local time; they
+  were in UTC.
+- The database format is version 3. Demaratus upgrades an existing database
+  the first time it opens it; an older Demaratus cannot then open it.
+- Scans in the web interface are numbered from the history, so a number
+  stays the same after Demaratus is restarted.
+
 ## [0.3.1] - 2026-12-11
 
 ### Added

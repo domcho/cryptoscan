@@ -6,6 +6,7 @@ import stat
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -20,9 +21,11 @@ from .conftest import TcpServer
 TARGET = "ssh://host.example:22"
 
 
-def result(*kex: str, complete: bool = True, reachable: bool = True) -> EndpointResult:
+def result(
+    *kex: str, complete: bool = True, reachable: bool = True, target: str = TARGET
+) -> EndpointResult:
     catalog = load_catalog()
-    r = EndpointResult(TARGET, "host.example", 22, "ssh", reachable=reachable, complete=complete)
+    r = EndpointResult(target, "host.example", 22, "ssh", reachable=reachable, complete=complete)
     r.verdict = Verdict.CLASSICAL_ONLY
     r.observations = [
         observe(Role.KEY_EXCHANGE, name, "SSH key exchange", catalog.ssh(Role.KEY_EXCHANGE, name))
@@ -228,6 +231,103 @@ def test_database_file_is_private_and_reopens(tmp_path: Path) -> None:
         assert len(second.findings()) == 1
 
 
+def _without_history(db: Any) -> None:
+    """Give a database the tables it had before the scan history (schema version 2)."""
+    db.executescript(
+        """
+        PRAGMA legacy_alter_table = ON;
+        DROP INDEX scans_run;
+        DROP TABLE runs;
+        ALTER TABLE scans RENAME TO scans_new;
+        CREATE TABLE scans (
+            id            INTEGER PRIMARY KEY,
+            asset_id      INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+            scanned_at    TEXT NOT NULL,
+            reachable     INTEGER NOT NULL,
+            complete      INTEGER NOT NULL,
+            verdict       TEXT NOT NULL,
+            max_severity  TEXT NOT NULL,
+            error         TEXT,
+            result        TEXT NOT NULL
+        );
+        INSERT INTO scans SELECT id, asset_id, scanned_at, reachable, complete, verdict,
+            max_severity, error, result FROM scans_new;
+        DROP TABLE scans_new;
+        CREATE INDEX scans_asset ON scans(asset_id, id);
+        """
+    )
+
+
+def test_version_2_database_gains_the_history(tmp_path: Path) -> None:
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    with Store(path) as new:
+        new.record_scan(result("curve25519-sha256"))
+    db = sqlite3.connect(path)
+    _without_history(db)
+    db.execute("PRAGMA user_version = 2")
+    db.commit()
+    db.close()
+
+    with Store(path) as store:
+        assert store.runs() == []  # what ran before is not known
+        assert len(store.assets()) == 1 and len(store.findings()) == 1
+        run = store.start_run("network", {"targets": ["host.example"], "ports": [22]})
+        store.record_scan(result("curve25519-sha256"), run)
+        store.finish_run(run, new=0)
+        assert store.run(run)["covered"][0]["target"] == store.assets()[0]["target"]
+        # The scan from before the history is not in it, so this run alone covers the asset.
+        assert [asset["id"] for asset in store.run_only_assets(run)] == [store.assets()[0]["id"]]
+
+
+def test_runs_are_recorded_and_deleted(tmp_path: Path) -> None:
+    with Store(tmp_path / "t.db") as store:
+        first = store.start_run("network", {"targets": ["10.0.0.0/30"], "ports": [22]})
+        a = store.record_scan(result("curve25519-sha256", target="ssh://10.0.0.1:22"), first)
+        b = store.record_scan(result("curve25519-sha256", target="ssh://10.0.0.2:22"), first)
+        store.finish_run(first, new=2)
+        second = store.start_run("network", {"targets": ["10.0.0.2"], "ports": [22]})
+        store.record_scan(result("curve25519-sha256", target="ssh://10.0.0.2:22"), second)
+        store.finish_run(second)
+        empty = store.start_run("network", {"targets": ["10.0.0.9"], "ports": [443]})
+        store.finish_run(empty, error="nothing answered")
+
+        runs = store.runs()
+        assert [run["id"] for run in runs] == [empty, second, first]
+        assert (runs[0]["state"], runs[0]["error"], runs[0]["assets"]) == (
+            "failed", "nothing answered", 0,
+        )  # fmt: skip
+        assert (runs[2]["state"], runs[2]["assets"], runs[2]["reached"], runs[2]["new"]) == (
+            "done", 2, 2, 2,
+        )  # fmt: skip
+        assert runs[2]["request"] == {"targets": ["10.0.0.0/30"], "ports": [22]}
+        # Only the asset that no other scan covered is this run's alone.
+        assert [asset["id"] for asset in store.run_only_assets(first)] == [a.asset_id]
+
+        store.delete_run(empty)
+        assert len(store.runs()) == 2 and len(store.assets()) == 2
+        store.delete_run(first, with_assets=True)
+        assert [asset["id"] for asset in store.assets()] == [b.asset_id]
+        assert [f["asset_id"] for f in store.findings()] == [b.asset_id]
+        assert [run["id"] for run in store.runs()] == [second]
+        # Once scan 1 is out of the history, scan 2 alone covers the second asset.
+        assert [asset["id"] for asset in store.run_only_assets(second)] == [b.asset_id]
+        # Without the assets: the run goes, what it recorded stays.
+        store.delete_run(second)
+        assert store.runs() == [] and len(store.assets()) == 1 and len(store.findings()) == 1
+        with pytest.raises(StoreError):
+            store.delete_run(second)
+
+        running = store.start_run("code", {"paths": ["/srv/app"]})
+        with pytest.raises(StoreError):
+            store.delete_run(running)
+        store.interrupt_runs()
+        assert store.run(running)["state"] == "failed"
+        # A new run never takes the number of a deleted one.
+        assert running > second
+
+
 def test_version_1_database_is_upgraded(tmp_path: Path) -> None:
     """Version 1 had one finding per weak option; they become one per endpoint."""
     import sqlite3
@@ -257,6 +357,7 @@ def test_version_1_database_is_upgraded(tmp_path: Path) -> None:
             "'2026-12-01T00:00:00+00:00', '2026-12-03T00:00:00+00:00', ?, ?)",
             (*row[:11], scan, row[11]),
         )
+    _without_history(db)
     db.execute("PRAGMA user_version = 1")
     db.commit()
     db.close()
@@ -302,6 +403,10 @@ def test_cli_workflow(
 
     assert main(["scan", target, "--save", "--db", db]) == EXIT_OK
     assert "1 new, 0 reopened, 0 resolved" in capsys.readouterr().err
+
+    assert main(["history", "--db", db]) == EXIT_OK
+    out = capsys.readouterr().out
+    assert target in out and "done" in out and "network" in out
 
     assert main(["findings", "--db", db, "--format", "json"]) == EXIT_OK
     (finding,) = json.loads(capsys.readouterr().out)

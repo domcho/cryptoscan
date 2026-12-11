@@ -166,7 +166,8 @@ of it, and closing the tab does not stop it.
 Everything can be done from the browser. Start scans from the **Scan** page:
 type hosts or a network, or press **Choose a folder** to pick code folders in
 your system's usual folder window. Then work through the results under
-**Assets** and **Findings**. **Stop Demaratus** at the foot of the sidebar
+**Assets** and **Findings**. **History** lists every scan that has run (see
+[Scan history](#scan-history)). **Stop Demaratus** at the foot of the sidebar
 stops it, after asking you to confirm. The interface listens on your own computer only (127.0.0.1) and cannot be exposed
 to the network.
 
@@ -284,6 +285,7 @@ owner, due date and history across scans.
 demaratus scan -f targets.txt --save
 demaratus code ~/projects/shop-api --save
 demaratus assets                                  # posture and open findings per endpoint
+demaratus history                                 # every saved scan: when, what, result
 demaratus findings --min-severity high            # what still needs work, worst first
 demaratus show 12                                 # one finding with its full history
 demaratus update 12 --status in_progress --owner "Ana" --due 2027-06-30 --comment "Upgrade planned"
@@ -299,6 +301,27 @@ demaratus findings --all --format csv > findings.csv
 - A scan that fails or is cut short resolves nothing.
 - `accepted_risk` and `false_positive` take a finding off the active list
   while keeping it on record.
+
+### Scan history
+
+Every scan is kept in a history: when it ran, what you asked it to scan (the
+addresses, networks and ports, or the folders), how it ended and what it
+covered. A scan that found nothing is listed too, so you can see which
+networks you have already been through. The history is in the database and is
+there again the next time you start Demaratus. Times are shown in your
+computer's local time.
+
+- In the web interface, open **History**. Each scan opens to the assets it
+  covered.
+- On the command line, `demaratus history` lists the scans saved with `--save`
+  (`--format json` for the full record).
+
+**Delete** takes a scan out of the history. The assets it covered and their
+findings stay, unless you tick the box to delete them too: then the assets
+that only this scan covered are deleted with their findings and history, and
+the page lists them first. An asset that another scan in the history also
+covered is always kept. To remove an asset whatever scanned it, delete it on
+the **Assets** page.
 
 The database is a single local SQLite file (`--db`, or `DEMARATUS_DB`; by default
 in your per-user data directory). It lists weaknesses of real systems: protect

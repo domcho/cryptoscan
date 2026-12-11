@@ -493,7 +493,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _get(self, path: str, query: dict[str, list[str]]) -> str:
         app, db = self.app, str(self.app.db_path)
-        match = re.fullmatch(r"/(assets|findings|jobs)/(\d{1,12})(/delete)?", path)
+        match = re.fullmatch(r"/(assets|findings|jobs|history)/(\d{1,12})(/delete)?", path)
         with app.store() as store:
             if path == "/":
                 top = store.findings(statuses=_ACTIVE)[:10]
@@ -511,6 +511,16 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/findings":
                 findings, filters = self._filtered(store, query)
                 return pages.findings_page(findings, filters, app.csrf, db)
+            if path == "/history":
+                return pages.history_page(store.runs(), db)
+            if match and match[1] == "history":
+                run = store.run(int(match[2]))
+                if match[3]:
+                    if run["state"] == "running":
+                        raise StoreError("this scan is still running; wait for it to finish")
+                    only = store.run_only_assets(run["id"])
+                    return pages.confirm_delete_run(run, only, app.csrf, db)
+                return pages.run_page(run, db)
             if path == "/scan":
                 return pages.scan_page(app.jobs.jobs(), app.csrf, db, list(app.pending))
             if path == "/help":
@@ -554,6 +564,9 @@ class Handler(BaseHTTPRequestHandler):
                 job = app.jobs.get(int(match[2]))
                 if job is not None:
                     return pages.job_page(job, db)
+                # A scan from before this start: the history has it.
+                with contextlib.suppress(StoreError):
+                    return pages.run_page(store.run(int(match[2])), db)
         raise HttpError(HTTPStatus.NOT_FOUND, "There is no such page.")
 
     def _browse(self, wanted: str) -> str:
@@ -729,6 +742,12 @@ class Handler(BaseHTTPRequestHandler):
             app.removed = True
             threading.Timer(1.0, self.server.shutdown).start()
             return pages.removed_page()
+
+        gone = re.fullmatch(r"/history/(\d{1,12})/delete", path)
+        if gone:
+            with app.store() as store:
+                store.delete_run(int(gone[1]), with_assets=field("assets") == "yes")
+            raise Redirect("/history")
 
         if path == "/assets/delete":
             with app.store() as store:

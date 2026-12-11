@@ -12,6 +12,11 @@ survive across scans.
 - In code, each use of an algorithm in a file is a finding (an observation
   whose severity is not "none"), because each is changed separately.
 
+A *run* is one scan as a person asked for it: the addresses, networks or
+folders they gave, when, and how it ended. The ``scans`` table holds what a
+run recorded for each asset it covered. Runs are the scan history; deleting
+one can take with it the assets that no other run covered.
+
 Every change to a finding is written to an append-only event log.
 
 All SQL is parameterised. The database holds a map of weak points in real
@@ -36,7 +41,7 @@ from typing import Any
 from demaratus.classify import worst_classical, worst_pq
 from demaratus.models import ClassicalStatus, EndpointResult, Observation, PQStatus, Severity
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 ENDPOINT_KEY = "endpoint"  # key of the one finding of a network endpoint
 MAX_TEXT = 2000
 
@@ -69,7 +74,23 @@ class ScanChanges:
     unchanged: int = 0
 
 
-_SCHEMA = """
+_RUNS = """
+CREATE TABLE runs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind         TEXT NOT NULL,
+    request      TEXT NOT NULL,
+    started_at   TEXT NOT NULL,
+    finished_at  TEXT,
+    state        TEXT NOT NULL,
+    error        TEXT,
+    new          INTEGER NOT NULL DEFAULT 0,
+    reopened     INTEGER NOT NULL DEFAULT 0,
+    resolved     INTEGER NOT NULL DEFAULT 0
+);
+"""
+_SCHEMA = (
+    _RUNS
+    + """
 CREATE TABLE assets (
     id          INTEGER PRIMARY KEY,
     kind        TEXT NOT NULL,
@@ -86,9 +107,11 @@ CREATE TABLE scans (
     verdict       TEXT NOT NULL,
     max_severity  TEXT NOT NULL,
     error         TEXT,
-    result        TEXT NOT NULL
+    result        TEXT NOT NULL,
+    run_id        INTEGER REFERENCES runs(id) ON DELETE SET NULL
 );
 CREATE INDEX scans_asset ON scans(asset_id, id);
+CREATE INDEX scans_run ON scans(run_id);
 CREATE TABLE findings (
     id            INTEGER PRIMARY KEY,
     asset_id      INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
@@ -124,6 +147,7 @@ CREATE TABLE finding_events (
 );
 CREATE INDEX events_finding ON finding_events(finding_id, id);
 """
+)
 
 _SEVERITY_SQL = (
     "CASE severity WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 "
@@ -276,10 +300,20 @@ class Store:
                     # Another copy starting at the same moment may have made it.
                     if self._db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
                         raise
-            elif version == 1:
-                with self._tx():
-                    self._group_endpoint_findings()
-                    self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            elif version in (1, 2):
+                if version == 1:
+                    with self._tx():
+                        self._group_endpoint_findings()
+                        self._db.execute("PRAGMA user_version = 2")
+                # Version 3 added the scan history. The script carries its own
+                # transaction: a start that is cut short leaves version 2 whole.
+                self._db.executescript(
+                    f"BEGIN IMMEDIATE;\n{_RUNS}\n"
+                    "ALTER TABLE scans ADD COLUMN run_id INTEGER REFERENCES runs(id) "
+                    "ON DELETE SET NULL;\n"
+                    "CREATE INDEX scans_run ON scans(run_id);\n"
+                    f"PRAGMA user_version = {SCHEMA_VERSION};\nCOMMIT;"
+                )
             elif version != SCHEMA_VERSION:
                 raise StoreError(
                     f"database {self.path} has schema version {version}; this Demaratus "
@@ -361,8 +395,10 @@ class Store:
 
     # -- recording scans -------------------------------------------------------
 
-    def record_scan(self, result: EndpointResult) -> ScanChanges:
+    def record_scan(self, result: EndpointResult, run_id: int | None = None) -> ScanChanges:
         """Store a scan and bring the asset's findings in line with it.
+
+        ``run_id`` is the run it belongs to (see ``start_run``), if any.
 
         - What the scan found creates a finding, or refreshes the one already
           tracked (see the module docstring for what makes a finding). A
@@ -377,7 +413,7 @@ class Store:
             asset_id = self._asset_id(result.target, when, kind)
             scan_id = self._insert(
                 "INSERT INTO scans (asset_id, scanned_at, reachable, complete, verdict, "
-                "max_severity, error, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "max_severity, error, result, run_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     asset_id,
                     when,
@@ -387,6 +423,7 @@ class Store:
                     result.max_severity.value,
                     result.error,
                     json.dumps(result.to_dict()),
+                    run_id,
                 ),
             )
             if not result.reachable:
@@ -495,6 +532,110 @@ class Store:
                     )  # fmt: skip
                     resolved += 1
             return ScanChanges(asset_id, scan_id, new, reopened, resolved, unchanged)
+
+    # -- runs: the scan history ------------------------------------------------
+
+    def start_run(self, kind: str, request: dict[str, Any]) -> int:
+        """Record that a scan was asked for. ``request`` is what the person gave:
+        ``{"targets": [...], "ports": [...]}`` for a network scan, ``{"paths": [...]}`` for code.
+        """
+        with self._tx():
+            return self._insert(
+                "INSERT INTO runs (kind, request, started_at, state) VALUES (?, ?, ?, 'running')",
+                (kind, json.dumps(request), _now()),
+            )
+
+    def finish_run(
+        self,
+        run_id: int,
+        *,
+        error: str | None = None,
+        new: int = 0,
+        reopened: int = 0,
+        resolved: int = 0,
+    ) -> None:
+        with self._tx():
+            self._db.execute(
+                "UPDATE runs SET state = ?, error = ?, finished_at = ?, new = ?, reopened = ?, "
+                "resolved = ? WHERE id = ?",
+                ("failed" if error else "done", error, _now(), new, reopened, resolved, run_id),
+            )
+
+    def interrupt_runs(self) -> None:
+        """Close the runs that a Demaratus which stopped part-way left as running."""
+        with self._tx():
+            self._db.execute(
+                "UPDATE runs SET state = 'failed', finished_at = ?, "
+                "error = 'Demaratus stopped before this scan finished' WHERE state = 'running'",
+                (_now(),),
+            )
+
+    def runs(self, limit: int = 500) -> list[dict[str, Any]]:
+        """The scan history, newest first, with how many assets each run covered and reached."""
+        rows = self._db.execute(
+            """
+            SELECT r.*, (SELECT COUNT(DISTINCT asset_id) FROM scans WHERE run_id = r.id) AS assets,
+                   (SELECT COUNT(DISTINCT asset_id) FROM scans
+                      WHERE run_id = r.id AND reachable = 1) AS reached
+            FROM runs r ORDER BY r.id DESC LIMIT ?
+            """,
+            (limit,),
+        )
+        return [_run(row) for row in rows]
+
+    def run(self, run_id: int) -> dict[str, Any]:
+        """One run with the assets it covered and what it recorded for each."""
+        found = [run for run in self.runs(limit=-1) if run["id"] == run_id]
+        if not found:
+            raise StoreError(f"no scan with id {run_id}")
+        run = found[0]
+        run["covered"] = [
+            dict(row)
+            for row in self._db.execute(
+                "SELECT a.id AS asset_id, a.kind, a.target, a.label, s.reachable, s.verdict, "
+                "s.max_severity, s.error FROM scans s JOIN assets a ON a.id = s.asset_id "
+                "WHERE s.id IN (SELECT MAX(id) FROM scans WHERE run_id = ? GROUP BY asset_id) "
+                "ORDER BY a.target",
+                (run_id,),
+            )
+        ]
+        return run
+
+    def run_only_assets(self, run_id: int) -> list[dict[str, Any]]:
+        """The assets that this run covered and no other run in the history did.
+
+        Scans that belong to no run (made before the history existed, or whose
+        run was deleted from it) do not count: the history no longer shows them.
+        """
+        only = {
+            row["asset_id"]
+            for row in self._db.execute(
+                "SELECT DISTINCT asset_id FROM scans s WHERE run_id = ? AND NOT EXISTS ("
+                "SELECT 1 FROM scans o WHERE o.asset_id = s.asset_id "
+                "AND o.run_id IS NOT NULL AND o.run_id != ?)",
+                (run_id, run_id),
+            )
+        }
+        return [asset for asset in self.assets() if asset["id"] in only]
+
+    def delete_run(self, run_id: int, *, with_assets: bool = False) -> None:
+        """Take a run out of the history.
+
+        The assets it covered stay, with their scans and findings, unless
+        ``with_assets``: then those that no other run in the history covered are
+        deleted with everything recorded for them. An asset that another run
+        also covered is always kept.
+        """
+        run = self.run(run_id)
+        if run["state"] == "running":
+            raise StoreError("this scan is still running; wait for it to finish")
+        doomed = [asset["id"] for asset in self.run_only_assets(run_id)] if with_assets else []
+        with self._tx():
+            for asset_id in doomed:
+                self._db.execute("DELETE FROM findings WHERE asset_id = ?", (asset_id,))
+                self._db.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
+            self._db.execute("UPDATE scans SET run_id = NULL WHERE run_id = ?", (run_id,))
+            self._db.execute("DELETE FROM runs WHERE id = ?", (run_id,))
 
     def _asset_id(self, target: str, when: str, kind: str = "endpoint") -> int:
         row = self._db.execute("SELECT id FROM assets WHERE target = ?", (target,)).fetchone()
@@ -779,6 +920,12 @@ def _fields(draft: dict[str, Any]) -> tuple[str, ...]:
         draft["note"],
         json.dumps(draft["details"]),
     )
+
+
+def _run(row: sqlite3.Row) -> dict[str, Any]:
+    run = dict(row)
+    run["request"] = json.loads(run["request"])
+    return run
 
 
 def _finding(row: sqlite3.Row) -> dict[str, Any]:

@@ -10,6 +10,7 @@ import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from demaratus import __version__
 from demaratus.code import scan_code
@@ -26,7 +27,7 @@ from demaratus.probes.target import Target, TargetError
 from demaratus.report import TextReport, to_json
 from demaratus.scanner import ScanOptions, scan_targets
 from demaratus.store import USER_STATUSES, Status, Store, StoreError, default_db_path
-from demaratus.tracking_cli import cmd_assets, cmd_findings, cmd_show, cmd_update
+from demaratus.tracking_cli import cmd_assets, cmd_findings, cmd_history, cmd_show, cmd_update
 
 EXIT_OK, EXIT_ERROR, EXIT_FINDINGS = 0, 1, 2
 DEFAULT_MAX_TARGETS = 256
@@ -154,6 +155,12 @@ def build_parser() -> argparse.ArgumentParser:
     _add_db(assets)
     assets.add_argument("--format", choices=("text", "json"), default="text")
 
+    history = commands.add_parser(
+        "history", help="list the scans that were run and saved, newest first"
+    )
+    _add_db(history)
+    history.add_argument("--format", choices=("text", "json"), default="text")
+
     findings = commands.add_parser(
         "findings",
         help="list tracked findings",
@@ -231,6 +238,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "code": _code,
         "serve": _serve,
         "assets": cmd_assets,
+        "history": cmd_history,
         "findings": cmd_findings,
         "show": cmd_show,
         "update": cmd_update,
@@ -247,9 +255,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def _scan(args: argparse.Namespace) -> int:
     show_progress = sys.stderr.isatty()
-    targets = _collect_targets(
-        args.targets, args.targets_file, args.ports, args.max_hosts, show_progress
-    )
+    given = _read_specs(args.targets, args.targets_file)
+    targets = _collect_targets(given, None, args.ports, args.max_hosts, show_progress)
     if not targets:
         raise TargetError(NOTHING_OPEN if args.targets or args.targets_file else "no targets given")
     if len(targets) > args.max_targets:
@@ -284,7 +291,7 @@ def _scan(args: argparse.Namespace) -> int:
         )
         text = TextReport(color=color, issues_only=args.issues_only).render(results)
 
-    return _finish(args, results, text)
+    return _finish(args, results, text, {"targets": given, "ports": list(args.ports)})
 
 
 def _code(args: argparse.Namespace) -> int:
@@ -301,11 +308,19 @@ def _code(args: argparse.Namespace) -> int:
             and sys.stdout.isatty()
         )
         text = TextReport(color=color, issues_only=not args.all).render(results)
-    return _finish(args, results, text)
+    return _finish(args, results, text, {"paths": [str(path) for path in args.paths]})
 
 
-def _finish(args: argparse.Namespace, results: Sequence[EndpointResult], text: str) -> int:
-    """Write the report, save if asked, and choose the exit status."""
+def _finish(
+    args: argparse.Namespace,
+    results: Sequence[EndpointResult],
+    text: str,
+    request: dict[str, Any],
+) -> int:
+    """Write the report, save if asked, and choose the exit status.
+
+    ``request`` is what was asked for, as the scan history records it.
+    """
     if args.output is not None:
         args.output.write_text(text, encoding="utf-8")
     else:
@@ -314,10 +329,17 @@ def _finish(args: argparse.Namespace, results: Sequence[EndpointResult], text: s
     if args.save:
         with Store(args.db or default_db_path()) as store:
             totals = {"new": 0, "reopened": 0, "resolved": 0}
+            run_id = store.start_run("code" if "paths" in request else "network", request)
             for result in results:
-                changes = store.record_scan(result)
+                changes = store.record_scan(result, run_id)
                 for name in totals:
                     totals[name] += getattr(changes, name)
+            store.finish_run(
+                run_id,
+                new=totals["new"],
+                reopened=totals["reopened"],
+                resolved=totals["resolved"],
+            )
         print(
             f"saved to {store.path}: {totals['new']} new, {totals['reopened']} reopened, "
             f"{totals['resolved']} resolved",
@@ -339,13 +361,8 @@ def _serve(args: argparse.Namespace) -> int:
     return serve(args.db or default_db_path(), port=args.port, open_browser=not args.no_browser)
 
 
-def _collect_targets(
-    arguments: Sequence[str],
-    targets_file: Path | None,
-    ports: Sequence[int] = DEFAULT_PORTS,
-    max_hosts: int = DEFAULT_MAX_HOSTS,
-    show_progress: bool = False,
-) -> list[Target]:
+def _read_specs(arguments: Sequence[str], targets_file: Path | None) -> list[str]:
+    """The targets as given: the arguments, then the lines of the targets file."""
     raw = list(arguments)
     if targets_file is not None:
         try:
@@ -356,6 +373,17 @@ def _collect_targets(
             line = line.split("#", 1)[0].strip()
             if line:
                 raw.append(line)
+    return raw
+
+
+def _collect_targets(
+    arguments: Sequence[str],
+    targets_file: Path | None,
+    ports: Sequence[int] = DEFAULT_PORTS,
+    max_hosts: int = DEFAULT_MAX_HOSTS,
+    show_progress: bool = False,
+) -> list[Target]:
+    raw = _read_specs(arguments, targets_file)
 
     def found(target: Target) -> None:
         if show_progress:

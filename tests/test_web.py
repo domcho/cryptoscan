@@ -3,10 +3,12 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlencode, urlsplit
 
 import pytest
@@ -1074,3 +1076,103 @@ def test_local_network_hint_is_for_a_mac_and_a_local_address() -> None:
         assert local_network_hint(specs, "win32") == ""
     for specs in (["8.8.8.8"], ["127.0.0.1"], ["[2001:4860:4860::8888]:443"], ["not a target"]):
         assert local_network_hint(specs, "darwin") == ""
+
+
+def test_history_lists_every_scan_and_deletes_one(
+    web: Client, ssh_server: Callable[..., TcpServer]
+) -> None:
+    assert "No scans yet" in web.get("/history")[2]
+    server = ssh_server(kex=["curve25519-sha256"])
+    endpoint = f"127.0.0.1:{server.port}"
+
+    def scan(form: dict[str, str | list[str]], path: str = "/scan/network") -> str:
+        status, headers, _ = web.post(path, form)
+        assert status == 303
+        return web.wait_for_job(headers["location"])
+
+    assert "Done" in scan({"targets": f"ssh://{endpoint}", "authorised": "yes"})  # scan 1
+    with socket.socket() as spare:
+        spare.bind(("127.0.0.1", 0))  # bound but not listening: nothing answers there
+        closed = str(spare.getsockname()[1])
+        found_nothing = scan({"targets": "127.0.0.1", "ports": closed, "authorised": "yes"})
+    assert "Failed" in found_nothing  # scan 2
+    assert "Done" in scan({}, "/assets/1/rescan")  # scan 3 covers the same asset as scan 1
+
+    listing = web.get("/history")[2]
+    assert listing.index("Scan #3") < listing.index("Scan #2") < listing.index("Scan #1")
+    assert f"ssh://{endpoint}" in listing and "Failed" in listing
+    assert "class=on aria-current=page" in listing
+
+    detail = web.get("/history/1")[2]
+    assert "What it covered" in detail and endpoint in detail and 'href="/assets/1"' in detail
+    nothing = web.get("/history/2")[2]
+    assert "nothing answered" in nothing and closed in nothing
+    assert "No assets are recorded" in nothing
+    assert web.get("/history/9")[0] == 400
+
+    # Deleting needs the form token, and says what would go.
+    assert web.post("/history/2/delete", {}, csrf=False)[0] == 403
+    assert "from the history only" in web.get("/history/2/delete")[2]
+    assert web.post("/history/2/delete", {})[1]["location"] == "/history"
+    assert "Scan #2" not in web.get("/history")[2]
+
+    # Scans 1 and 3 both covered the asset: neither may take it away.
+    confirm = web.get("/history/3/delete")[2]
+    assert "also covered by another scan" in confirm and "name=assets" not in confirm
+    assert web.post("/history/3/delete", {"assets": "yes"})[0] == 303
+    assert endpoint in web.get("/assets")[2]
+
+    # Scan 1 is now the only one in the history that covered it.
+    confirm = web.get("/history/1/delete")[2]
+    assert "Also delete the 1 asset that only this scan covered, with 1 finding" in confirm
+    assert web.post("/history/1/delete", {})[0] == 303  # without the tick the asset stays
+    assert endpoint in web.get("/assets")[2] and "No scans yet" in web.get("/history")[2]
+
+    # With the tick, the asset and its finding go with the scan.
+    assert "Done" in scan({}, "/assets/1/rescan")  # scan 4
+    assert web.post("/history/4/delete", {"assets": "yes"})[0] == 303
+    assert "No assets yet" in web.get("/assets")[2]
+    with Store(web.app.db_path) as store:
+        assert store.findings() == [] and store.runs() == []
+
+
+def test_history_survives_a_restart_and_deletes_assets(
+    tmp_path: Path, ssh_server: Callable[..., TcpServer]
+) -> None:
+    server = ssh_server(kex=["curve25519-sha256"])
+    db = tmp_path / "web.db"
+
+    def start() -> tuple[Any, Client]:
+        http_server, app = make_server(db, 0)
+        threading.Thread(target=http_server.serve_forever, daemon=True).start()
+        client = Client(app)
+        client.sign_in()
+        return http_server, client
+
+    http_server, web = start()
+    form: dict[str, str | list[str]] = {
+        "targets": f"ssh://127.0.0.1:{server.port}",
+        "authorised": "yes",
+    }
+    assert "Done" in web.wait_for_job(web.post("/scan/network", form)[1]["location"])
+    http_server.shutdown()
+    http_server.server_close()
+    with Store(db) as store:  # as if Demaratus had stopped part-way through another scan
+        store.start_run("network", {"targets": ["10.0.0.0/24"], "ports": [22]})
+
+    http_server, web = start()
+    try:
+        assert "Scan #1" in web.get("/history")[2]
+        assert "What it covered" in web.get("/jobs/1")[2]  # an old scan's page still opens
+        assert "Done" in web.wait_for_job(web.post("/scan/network", form)[1]["location"])
+        assert "stopped before this scan finished" in web.get("/history/2")[2]
+        assert web.post("/history/3/delete", {})[0] == 303
+        # Scan 1 is now the only one that covered the asset.
+        assert "Also delete the 1 asset" in web.get("/history/1/delete")[2]
+        assert web.post("/history/1/delete", {"assets": "yes"})[0] == 303
+        assert "No assets yet" in web.get("/assets")[2]
+        with Store(db) as store:
+            assert store.findings() == []
+    finally:
+        http_server.shutdown()
+        http_server.server_close()

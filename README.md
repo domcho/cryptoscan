@@ -47,7 +47,8 @@ to download: no Python, no account, no internet connection once you have it.
 
 Demaratus is free and made by volunteers, so the downloads are not signed
 with a paid certificate. Windows and macOS therefore ask you to confirm the
-first time you start it. The steps below include that.
+first time you start a download. The steps below include that, and on a Mac
+the one-line install avoids it.
 
 ### Windows
 
@@ -62,15 +63,36 @@ Demaratus opens in your browser.
 
 ### Mac
 
+Demaratus needs a Mac with an Apple chip (M1 or later; Apple menu, **About
+This Mac** says which you have). Older Macs with an Intel chip are not
+supported.
+
+**The short way.** Open Terminal (press Command-Space, type `Terminal`, press
+Return), paste this line and press Return:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/domcho/demaratus/main/install.sh | sh
+```
+
+It downloads the latest release, checks it against the published checksum,
+puts Demaratus in Applications and opens it. It asks for no password, and
+macOS shows no warning, because the warning applies only to files downloaded
+with a browser. [install.sh](install.sh) is short enough to read first.
+
+**By hand.**
+
 1. Download **Demaratus-Mac.zip** from the
-   [latest release](../../releases/latest). It needs a Mac with an Apple chip
-   (M1 or later; Apple menu, **About This Mac** says which you have). Older
-   Macs with an Intel chip are not supported.
+   [latest release](../../releases/latest).
 2. Double-click the zip. Move the **Demaratus** app it makes to Applications,
    or leave it where it is.
 3. Double-click **Demaratus**. The first time, macOS says it could not verify
    the app: click **Done**. Open **System Settings**, **Privacy & Security**,
    scroll down to "Demaratus was blocked", click **Open Anyway** and confirm.
+
+Either way, macOS asks once whether Demaratus may find devices on your local
+network: click **Allow**. Scans of your own network need it. To change the
+answer later, open **System Settings**, **Privacy & Security**, **Local
+Network**.
 
 Demaratus opens in your browser. It has no window of its own, but it sits in
 the Dock while it runs: click its icon to open it again, and quit it there.
@@ -103,7 +125,8 @@ Compare with `certutil -hashfile Demaratus-Windows.zip SHA256` on Windows or
    keeps the old program in use, and on a Mac the new one then fails to open
    (error -47).
 2. Delete the old `Demaratus` folder (Windows) or app (Mac), and download the
-   new one as above. Your findings and settings are kept.
+   new one as above. On a Mac, running the install line again does both. Your
+   findings and settings are kept.
 
 ### Remove it
 

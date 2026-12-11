@@ -4,6 +4,15 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- A one-line install for the Mac (`install.sh`): it downloads the latest
+  release, checks its checksum, puts Demaratus in Applications and opens it,
+  with no macOS warning to confirm. Running it again updates Demaratus.
+- The README explains the macOS question about devices on the local network.
+
 ## [0.2.0] - 2026-12-10
 
 ### Changed

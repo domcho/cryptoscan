@@ -61,7 +61,7 @@ jobs:
       - run: docker compose -f lab/docker-compose.yml up -d --build --wait
       - run: pytest -m lab
         env:
-          CRYPTOSCAN_LAB: "1"
+          DEMARATUS_LAB: "1"
       - if: always()
         run: docker compose -f lab/docker-compose.yml down
 

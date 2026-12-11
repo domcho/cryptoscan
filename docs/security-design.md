@@ -1,12 +1,12 @@
 # Security design
 
-CryptoScan is run by people with network access to sensitive systems, and its
+Demaratus is run by people with network access to sensitive systems, and its
 output is a list of those systems' weaknesses. This note records the threats
 considered and what the design does about each.
 
 ## Assets
 
-- The machine running CryptoScan.
+- The machine running Demaratus.
 - The scan results (a map of where weak cryptography is).
 - The systems being scanned.
 
@@ -37,7 +37,7 @@ Everything a server sends is untrusted.
 
 ### The tool is misused
 
-CryptoScan is not a general port scanner. It accepts single endpoints and small
+Demaratus is not a general port scanner. It accepts single endpoints and small
 networks (at most 1024 addresses per run), tries only a short list of ports on
 each address, and caps the endpoints scanned per run. The web interface asks
 for confirmation of authorisation before scanning new targets; scanning a
@@ -66,7 +66,7 @@ access is restricted to the person who started it.
 | Access from the network | It binds to 127.0.0.1. There is no option to bind elsewhere. |
 | Another user of the same computer | A random token, printed at start, is needed to open it. Signing in sets an `HttpOnly`, `SameSite=Strict` session cookie holding a different random value. Every request without it is refused, except the style sheet and fonts, which hold nothing private and are needed by the page that says so, and the assistant link (below). The token lasts until the program stops. |
 | Another program on the same computer receives the cookie | A browser sends a cookie to every port of 127.0.0.1, and treats those ports as one site. So the pages are under a random path (`/s/<random>/`) and the cookie is limited to that path: the browser sends it to no address that somebody else could know to ask for. The cookie is not the token, so it cannot be turned back into a link. |
-| Another user reads the link from the browser's command line | On Linux the arguments of a program are visible to every user. The link CryptoScan gives to a browser works once and for two minutes. The lasting link is only printed in the terminal and kept in a file readable by its owner; a second start of the launcher uses it to ask the running CryptoScan for a link that works once. |
+| Another user reads the link from the browser's command line | On Linux the arguments of a program are visible to every user. The link Demaratus gives to a browser works once and for two minutes. The lasting link is only printed in the terminal and kept in a file readable by its owner; a second start of the launcher uses it to ask the running Demaratus for a link that works once. |
 | A web page you visit sends requests to it (CSRF) | Changes made from a page are POSTs that need a CSRF token; a foreign `Origin` is refused; the cookie is `SameSite=Strict`. |
 | The assistant link (`/agent/<key>/`) | It needs no cookie, so that a command-line assistant can use it: a random key of its own in the path, new at every start and shown only to the signed-in user, stands in for it. Through it an assistant can read assets and findings, record progress on a finding and scan a known asset again; it cannot add targets, delete anything or change settings. A foreign `Origin` is refused. |
 | DNS rebinding | Requests whose `Host` is not the loopback address and port are refused. |
@@ -79,7 +79,7 @@ access is restricted to the person who started it.
 
 The link with the token appears in your terminal, and the address of the pages
 in your browser history. Anyone who can read the terminal can use the link
-while CryptoScan is running; the address alone opens nothing without the
+while Demaratus is running; the address alone opens nothing without the
 cookie. A link given to a browser can still be used by whoever reads it from
 the process list before the browser does; the browser is then refused, which
 shows as a tab that is not connected. It is served over
@@ -90,7 +90,7 @@ interface.
 
 Reports are written only where the user directs. The tracking database is a
 local file created readable by its owner only (on POSIX; on Windows it
-inherits the profile directory's permissions). It is not encrypted. CryptoScan
+inherits the profile directory's permissions). It is not encrypted. Demaratus
 sends nothing anywhere else: no telemetry, no update checks, no remote
 lookups, and the web interface loads nothing from the internet.
 
@@ -112,6 +112,6 @@ updates arrive through Dependabot.
 - A server can make a scan slow (up to the timeout per connection, times the
   connection budget). Lower `--timeout` and `--max-connections` if that
   matters.
-- DNS is resolved once per endpoint and the address reused; CryptoScan does not
+- DNS is resolved once per endpoint and the address reused; Demaratus does not
   otherwise defend against a target name that resolves to an address the user
   did not intend. Check the address shown in the report.

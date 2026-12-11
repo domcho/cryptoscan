@@ -25,7 +25,7 @@ The integration tests need Docker:
 
 ```sh
 docker compose -f lab/docker-compose.yml up -d --build
-CRYPTOSCAN_LAB=1 pytest -m lab
+DEMARATUS_LAB=1 pytest -m lab
 docker compose -f lab/docker-compose.yml down
 ```
 
@@ -33,12 +33,12 @@ docker compose -f lab/docker-compose.yml down
 
 | Change | Where |
 |---|---|
-| Classification of an algorithm | `src/cryptoscan/catalog/data/*.yaml` (see [docs/catalog.md](docs/catalog.md)) |
-| A judgement that follows advice (acceptable curves, key sizes, recommendations) | `src/cryptoscan/policy.yaml` |
-| A new protocol | `src/cryptoscan/probes/`, registered in `probes/__init__.py` |
+| Classification of an algorithm | `src/demaratus/catalog/data/*.yaml` (see [docs/catalog.md](docs/catalog.md)) |
+| A judgement that follows advice (acceptable curves, key sizes, recommendations) | `src/demaratus/policy.yaml` |
+| A new protocol | `src/demaratus/probes/`, registered in `probes/__init__.py` |
 | A server with a known configuration to test against | `lab/` and `tests/test_lab.py` |
-| A code pattern (an API call, a configuration directive) | `src/cryptoscan/code/data/rules.yaml`, with a case in `tests/test_code.py` |
-| Output | `src/cryptoscan/report.py` (terminal), `src/cryptoscan/web/pages.py` (web) |
+| A code pattern (an API call, a configuration directive) | `src/demaratus/code/data/rules.yaml`, with a case in `tests/test_code.py` |
+| Output | `src/demaratus/report.py` (terminal), `src/demaratus/web/pages.py` (web) |
 
 ## Rules for code-scanning rules
 
@@ -53,7 +53,7 @@ docker compose -f lab/docker-compose.yml down
 
 - It serves one person on their own computer: loopback only, no accounts.
 - Pages are plain HTML. The one script, `static/job.js`, updates the progress
-  of a running scan, shows that a button is waiting, and tells CryptoScan that
+  of a running scan, shows that a button is waiting, and tells Demaratus that
   a page is open; it must only write text (`textContent`), never HTML. The
   Content-Security-Policy allows no inline script and nothing from elsewhere.
 - Every value shown goes through `e()` in `pages.py`. Add a test with hostile
@@ -89,21 +89,21 @@ non-obvious.
 
 ## Dependencies
 
-New runtime dependencies need a strong reason. CryptoScan is a security tool that
+New runtime dependencies need a strong reason. Demaratus is a security tool that
 people run with network access; every dependency is attack surface.
 
-CryptoScan must also stay easy to get and easy to remove for people who are not
+Demaratus must also stay easy to get and easy to remove for people who are not
 programmers: one download per system, nothing fetched when it runs, and all of
-its data in one folder that **Delete all CryptoScan data** removes. Anything
+its data in one folder that **Delete all Demaratus data** removes. Anything
 shipped with it (a font, for example) must be small, carry its licence and be
 listed in `NOTICE`.
 
 ## Releases
 
 The downloads for Windows and Mac are built by `.github/workflows/release.yml`
-from `packaging/cryptoscan.spec`. To publish a release:
+from `packaging/demaratus.spec`. To publish a release:
 
-1. Set the version in `src/cryptoscan/__init__.py` and move the entries under
+1. Set the version in `src/demaratus/__init__.py` and move the entries under
    "Unreleased" in `CHANGELOG.md` to that version.
 2. Tag the commit `v<version>` and push the tag. The workflow builds the two
    zips, checks that each app starts, and publishes them with their checksums.
@@ -113,7 +113,7 @@ on its page): the zips are attached to the run. To build on your own computer:
 
 ```sh
 pip install . -r packaging/requirements.txt
-pyinstaller --noconfirm packaging/cryptoscan.spec
+pyinstaller --noconfirm packaging/demaratus.spec
 ```
 
 ## Pull requests

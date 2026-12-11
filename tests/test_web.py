@@ -11,10 +11,10 @@ from urllib.parse import urlencode, urlsplit
 
 import pytest
 
-from cryptoscan.code import scan_code
-from cryptoscan.store import Store
-from cryptoscan.web import make_server
-from cryptoscan.web.server import COOKIE, App
+from demaratus.code import scan_code
+from demaratus.store import Store
+from demaratus.web import make_server
+from demaratus.web.server import COOKIE, App
 
 from .conftest import TcpServer
 
@@ -107,12 +107,12 @@ def test_access_requires_the_token(web: Client) -> None:
     for path in ("/", "/findings", "/findings.csv", "/static/job.js"):
         assert anonymous.get(path)[0] == 403
     assert anonymous.get("/?token=wrong")[0] == 403
-    # A tab CryptoScan did not open (an old tab, a typed address) is told what to do, on
+    # A tab Demaratus did not open (an old tab, a typed address) is told what to do, on
     # a page that is styled and links nowhere: the style sheet and fonts are not private.
     for path in ("/", "/?token=wrong"):
         page = anonymous.get(path)[2]
-        assert "This tab is not connected to CryptoScan" in page
-        assert "Start CryptoScan again" in page and "body class=solo" in page
+        assert "This tab is not connected to Demaratus" in page
+        assert "Start Demaratus again" in page and "body class=solo" in page
         assert "<nav" not in page and "<script" not in page and "Data:" not in page
     assert anonymous.get("/static/app.css")[0] == 200
     import http.client
@@ -176,7 +176,7 @@ def test_the_link_given_to_a_browser_works_once(web: Client) -> None:
     assert status == 403 and "set-cookie" not in headers
     assert Client(app).get("/?open=unknown")[0] == 403
 
-    from cryptoscan.web import server
+    from demaratus.web import server
 
     late = app.open_url().split(str(app.port), 1)[1]
     real = server.time.monotonic
@@ -421,7 +421,7 @@ def test_folder_chooser(web: Client, tmp_path: Path) -> None:
 
 
 def test_native_folder_dialog(web: Client, tmp_path: Path) -> None:
-    from cryptoscan.web.picker import PickerUnavailable
+    from demaratus.web.picker import PickerUnavailable
 
     repo = tmp_path / "picked repo"
     repo.mkdir()
@@ -454,7 +454,7 @@ def test_a_shell_owns_the_main_thread(tmp_path: Path, monkeypatch: pytest.Monkey
     import http.client
     import threading
 
-    from cryptoscan.web import macapp, server
+    from demaratus.web import macapp, server
 
     assert not macapp.available()  # only in the downloaded Mac app
     seen: list[int] = []
@@ -490,14 +490,14 @@ def test_a_shell_owns_the_main_thread(tmp_path: Path, monkeypatch: pytest.Monkey
         return made
 
     monkeypatch.setattr(server, "make_server", remember)
-    # a shell that cannot start: CryptoScan serves without it until stopped from the page
+    # a shell that cannot start: Demaratus serves without it until stopped from the page
     assert server.serve(tmp_path / "shell.db", port=0, shell=broken) == 0
     assert modes == ["nothing"]  # and, with nothing showing that it runs, stops when idle
 
 
 def test_quitting_the_mac_app_during_a_scan_asks_first(web: Client) -> None:
     tkinter = pytest.importorskip("tkinter")
-    from cryptoscan.web import macapp
+    from demaratus.web import macapp
 
     opened: list[str] = []
 
@@ -531,7 +531,7 @@ def test_quitting_the_mac_app_during_a_scan_asks_first(web: Client) -> None:
     status, headers, _ = Client(web.app).get(opened[1].split(str(web.app.port), 1)[1])
     assert status == 303 and headers["location"] == web.app.base + "/quit"
     assert "A scan is running" not in web.get("/quit")[2]
-    from cryptoscan.web import pages
+    from demaratus.web import pages
 
     assert "A scan is running" in pages.quit_page("csrf", "db", running=True)
 
@@ -549,7 +549,7 @@ def test_help_says_how_this_one_was_started(web: Client) -> None:
 def test_open_pages_say_they_are_there(web: Client) -> None:
     home = web.get("/")[2]
     assert '<script src="/static/job.js" defer>' in home
-    assert "<p id=gone" in home and "hidden>CryptoScan has stopped" in home
+    assert "<p id=gone" in home and "hidden>Demaratus has stopped" in home
     assert "findings are kept" not in home  # also shown after all data was deleted
     assert web.get("/alive")[0] == 204
     assert Client(web.app).get("/alive")[0] == 403  # not signed in
@@ -569,7 +569,7 @@ def test_open_pages_say_they_are_there(web: Client) -> None:
 
 
 def test_stops_when_nobody_is_using_it(web: Client) -> None:
-    from cryptoscan.web.server import stop_when_idle
+    from demaratus.web.server import stop_when_idle
 
     class Server:
         down = False
@@ -647,7 +647,7 @@ def test_a_second_press_does_not_open_a_second_dialog(web: Client, tmp_path: Pat
 def test_picker_reads_the_dialog_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import subprocess
 
-    from cryptoscan.web import picker
+    from demaratus.web import picker
 
     def fake(stdout: bytes, code: int = 0) -> None:
         done = subprocess.CompletedProcess([], code, stdout, b"")
@@ -669,7 +669,7 @@ def test_picker_uses_the_system_dialog_on_a_mac(
 ) -> None:
     import subprocess
 
-    from cryptoscan.web import picker
+    from demaratus.web import picker
 
     seen: list[list[str]] = []
 
@@ -700,7 +700,7 @@ def test_stop_from_the_page(tmp_path: Path) -> None:
     thread.start()
     client = Client(app)
     client.sign_in()
-    assert "Stop CryptoScan?" in client.get("/quit")[2]
+    assert "Stop Demaratus?" in client.get("/quit")[2]
     assert thread.is_alive()  # a GET never stops it
     assert client.post("/quit", {}, csrf=False)[0] == 403
     status, _, text = client.post("/quit", {})
@@ -711,18 +711,18 @@ def test_stop_from_the_page(tmp_path: Path) -> None:
 
 
 def test_delete_all_data_from_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    folder = tmp_path / "cryptoscan"
+    folder = tmp_path / "demaratus"
     folder.mkdir()
     settings = folder / "policy.yaml"
-    monkeypatch.setenv("CRYPTOSCAN_POLICY", str(settings))
-    server, app = make_server(folder / "cryptoscan.db", 0)
+    monkeypatch.setenv("DEMARATUS_POLICY", str(settings))
+    server, app = make_server(folder / "demaratus.db", 0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     client = Client(app)
     client.sign_in()
     settings.write_text("min_public_key_bits: 4096\n", encoding="utf-8")
     page = client.get("/remove")[2]
-    assert "Delete all CryptoScan data?" in page and str(folder) in page
+    assert "Delete all Demaratus data?" in page and str(folder) in page
     assert client.post("/remove", {}, csrf=False)[0] == 403
     assert settings.exists() and thread.is_alive()  # nothing happens without the confirmation
     status, _, text = client.post("/remove", {})
@@ -734,9 +734,9 @@ def test_delete_all_data_from_the_page(tmp_path: Path, monkeypatch: pytest.Monke
 
 
 def test_delete_all_data_leaves_other_files_alone(tmp_path: Path) -> None:
-    from cryptoscan.web.server import remove_data
+    from demaratus.web.server import remove_data
 
-    db = tmp_path / "cryptoscan" / "cryptoscan.db"
+    db = tmp_path / "demaratus" / "demaratus.db"
     db.parent.mkdir()
     db.write_bytes(b"")
     other = db.with_name("notes.txt")
@@ -790,7 +790,7 @@ def test_assets_are_deleted_from_the_dashboard_with_all_their_data(
 def test_settings_page(
     web: Client, own_settings: Path, ssh_server: Callable[..., TcpServer]
 ) -> None:
-    from cryptoscan import policy
+    from demaratus import policy
 
     status, _, page = web.get("/settings")
     assert status == 200 and "Smallest acceptable RSA key" in page
@@ -851,9 +851,9 @@ def test_a_served_port_cannot_be_taken_again(web: Client, tmp_path: Path) -> Non
 def test_second_launch_opens_the_running_instance(
     web: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from cryptoscan.web import server as web_server
+    from demaratus.web import server as web_server
 
-    link_file = tmp_path / "cryptoscan-web.link"
+    link_file = tmp_path / "demaratus-web.link"
     assert web_server.running_link(link_file) is None  # nothing running
     web_server._write_link(link_file, web.app.url)
     # Not the link of the file, which lasts: one that works once (see ``App.open_url``).
@@ -862,7 +862,7 @@ def test_second_launch_opens_the_running_instance(
     assert Client(web.app).get(link.split(str(web.app.port), 1)[1])[0] == 303
 
     opened: list[str] = []
-    monkeypatch.setattr(web_server, "default_db_path", lambda: tmp_path / "cryptoscan.db")
+    monkeypatch.setattr(web_server, "default_db_path", lambda: tmp_path / "demaratus.db")
     monkeypatch.setattr(web_server.webbrowser, "open", opened.append)
     monkeypatch.setattr(web_server, "serve", lambda *a, **k: pytest.fail("started another"))
     assert web_server.launch() == 0 and len(opened) == 1
@@ -877,8 +877,8 @@ def test_second_launch_opens_the_running_instance(
 
 
 def test_job_page_shows_progress() -> None:
-    from cryptoscan.web import pages
-    from cryptoscan.web.jobs import Job
+    from demaratus.web import pages
+    from demaratus.web.jobs import Job
 
     job = Job(1, "code", "C:/repo")
     waiting = pages.job_page(job, "db")
@@ -915,7 +915,7 @@ def test_job_page_shows_progress() -> None:
 
 
 def test_time_left_is_estimated(monkeypatch: pytest.MonkeyPatch) -> None:
-    from cryptoscan.web import jobs
+    from demaratus.web import jobs
 
     clock = [100.0]
     monkeypatch.setattr(jobs.time, "monotonic", lambda: clock[0])
@@ -952,9 +952,9 @@ def test_live_progress_endpoint(web: Client, tmp_path: Path) -> None:
 
 
 def test_scans_report_progress(tmp_path: Path, ssh_server: Callable[..., TcpServer]) -> None:
-    from cryptoscan.discover import discover
-    from cryptoscan.probes.target import parse_target
-    from cryptoscan.scanner import scan_targets
+    from demaratus.discover import discover
+    from demaratus.probes.target import parse_target
+    from demaratus.scanner import scan_targets
 
     (tmp_path / "src").mkdir()
     for name in ("a.py", "src/b.py", "src/c.py"):

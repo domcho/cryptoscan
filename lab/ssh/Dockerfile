@@ -1,5 +1,5 @@
 # Lab target: an OpenSSH server from a chosen Debian release.
-# For testing CryptoScan only. Never expose these containers to a network.
+# For testing Demaratus only. Never expose these containers to a network.
 ARG BASE=debian:trixie-slim
 FROM ${BASE}
 RUN apt-get update \

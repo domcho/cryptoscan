@@ -3,14 +3,14 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "cryptoscan"
+name = "demaratus"
 dynamic = ["version"]
 description = "Find cryptography that is weak today or vulnerable to quantum attack, in network endpoints and source code."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
-authors = [{ name = "The CryptoScan Authors" }]
+authors = [{ name = "The Demaratus Authors" }]
 keywords = ["cryptography", "weak-cryptography", "tls", "ssh", "scanner", "post-quantum", "pqc"]
 classifiers = [
   "Development Status :: 3 - Alpha",
@@ -40,23 +40,23 @@ dev = [
 browser = ["playwright>=1.49"]
 
 [project.scripts]
-cryptoscan = "cryptoscan.cli:main"
+demaratus = "demaratus.cli:main"
 
 [project.gui-scripts]
 # Starts the web interface without a terminal window (double-click it).
-cryptoscan-web = "cryptoscan.web:launch"
+demaratus-web = "demaratus.web:launch"
 
 [tool.hatch.version]
-path = "src/cryptoscan/__init__.py"
+path = "src/demaratus/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/cryptoscan"]
+packages = ["src/demaratus"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 markers = [
-  "lab: integration tests that need the Docker lab (set CRYPTOSCAN_LAB=1)",
+  "lab: integration tests that need the Docker lab (set DEMARATUS_LAB=1)",
   "browser: tests that drive a real browser (need the browser extra)",
 ]
 
@@ -77,4 +77,4 @@ ignore = [
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src/cryptoscan"]
+files = ["src/demaratus"]

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from cryptoscan.probes.target import AUTO, Target, TargetError, parse_target
+from demaratus.probes.target import AUTO, Target, TargetError, parse_target
 
 
 @pytest.mark.parametrize(

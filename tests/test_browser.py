@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from cryptoscan.web import make_server
-from cryptoscan.web.server import App
+from demaratus.web import make_server
+from demaratus.web.server import App
 
 playwright = pytest.importorskip("playwright.sync_api")
 pytestmark = pytest.mark.browser
@@ -124,7 +124,7 @@ def test_every_form_works_in_a_browser(app: App, page: object, tmp_path: Path) -
     click("button.danger")
     assert "127.0.0.1:9" not in main()
 
-    click("text=Stop CryptoScan")
+    click("text=Stop Demaratus")
     click("button.danger")
     assert "has stopped" in str(page.inner_text("body"))  # type: ignore[attr-defined]
 

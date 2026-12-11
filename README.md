@@ -1,12 +1,12 @@
-# CryptoScan
+# Demaratus
 
-CryptoScan finds weak cryptography in your network services and your code, so
+Demaratus finds weak cryptography in your network services and your code, so
 that you can plan its replacement. It is a small utility for small networks
 and a handful of code bases: it runs on your own computer and needs no server.
 
 What counts as weak keeps changing. Algorithms fall to new attacks, advisories
 raise the smallest acceptable key size or retire a curve, and a quantum
-computer will break most of the public-key cryptography in use. CryptoScan
+computer will break most of the public-key cryptography in use. Demaratus
 rates everything it finds against both kinds of threat:
 
 - **Today's attacks:** broken and weak algorithms, modes and protocol versions
@@ -32,10 +32,10 @@ What it looks at:
 
 Most TLS and SSH checkers report what one handshake negotiated. That hides the
 real exposure: a server that offers its strongest option to modern clients may
-still accept a weak one from everyone else. CryptoScan lists everything a
+still accept a weak one from everyone else. Demaratus lists everything a
 server accepts, not only what it prefers.
 
-![The CryptoScan dashboard: findings by severity and the most urgent ones](docs/screenshot.png)
+![The Demaratus dashboard: findings by severity and the most urgent ones](docs/screenshot.png)
 
 > **Status: alpha.** Everything described here works and is tested, the
 > network probes against servers with known configurations.
@@ -45,34 +45,34 @@ server accepts, not only what it prefers.
 Download, unzip, double-click. Nothing is installed, and there is nothing else
 to download: no Python, no account, no internet connection once you have it.
 
-CryptoScan is free and made by volunteers, so the downloads are not signed
+Demaratus is free and made by volunteers, so the downloads are not signed
 with a paid certificate. Windows and macOS therefore ask you to confirm the
 first time you start it. The steps below include that.
 
 ### Windows
 
-1. Download **CryptoScan-Windows.zip** from the
+1. Download **Demaratus-Windows.zip** from the
    [latest release](../../releases/latest).
-2. Right-click the zip, choose **Extract All**, and open the `CryptoScan`
+2. Right-click the zip, choose **Extract All**, and open the `Demaratus`
    folder inside the one it makes. Keep the folder anywhere you like.
-3. Double-click **CryptoScan**. The first time, Windows shows "Windows
+3. Double-click **Demaratus**. The first time, Windows shows "Windows
    protected your PC": click **More info**, then **Run anyway**.
 
-CryptoScan opens in your browser.
+Demaratus opens in your browser.
 
 ### Mac
 
-1. Download **CryptoScan-Mac.zip** from the
+1. Download **Demaratus-Mac.zip** from the
    [latest release](../../releases/latest). It needs a Mac with an Apple chip
    (M1 or later; Apple menu, **About This Mac** says which you have). Older
    Macs with an Intel chip are not supported.
-2. Double-click the zip. Move the **CryptoScan** app it makes to Applications,
+2. Double-click the zip. Move the **Demaratus** app it makes to Applications,
    or leave it where it is.
-3. Double-click **CryptoScan**. The first time, macOS says it could not verify
+3. Double-click **Demaratus**. The first time, macOS says it could not verify
    the app: click **Done**. Open **System Settings**, **Privacy & Security**,
-   scroll down to "CryptoScan was blocked", click **Open Anyway** and confirm.
+   scroll down to "Demaratus was blocked", click **Open Anyway** and confirm.
 
-CryptoScan opens in your browser. It has no window of its own, but it sits in
+Demaratus opens in your browser. It has no window of its own, but it sits in
 the Dock while it runs: click its icon to open it again, and quit it there.
 Quit during a scan does not stop it at once: it opens a page that asks first.
 
@@ -80,70 +80,70 @@ Quit during a scan does not stop it at once: it opens a page that asks first.
 
 Some computers refuse unsigned apps outright (for example Windows 11 with
 Smart App Control on). Installing from a terminal avoids those checks, and is
-also the way to get the command line and to run CryptoScan on Linux. With
+also the way to get the command line and to run Demaratus on Linux. With
 [uv](https://docs.astral.sh/uv/), which fetches Python itself:
 
 ```sh
-uv tool install git+https://github.com/domcho/cryptoscan
+uv tool install git+https://github.com/domcho/demaratus
 ```
 
-or, if you already have Python 3.12 or later, `pipx install git+https://github.com/domcho/cryptoscan`.
-Then run `cryptoscan-web`, or `cryptoscan serve` to see the link in the terminal.
+or, if you already have Python 3.12 or later, `pipx install git+https://github.com/domcho/demaratus`.
+Then run `demaratus-web`, or `demaratus serve` to see the link in the terminal.
 
 ### Check a download
 
 Each release lists the SHA-256 checksum of its files in `SHA256SUMS.txt`.
-Compare with `certutil -hashfile CryptoScan-Windows.zip SHA256` on Windows or
-`shasum -a 256 CryptoScan-Mac.zip` on a Mac.
+Compare with `certutil -hashfile Demaratus-Windows.zip SHA256` on Windows or
+`shasum -a 256 Demaratus-Mac.zip` on a Mac.
 
 ### Update it
 
-1. Stop the one that is running: press **Stop CryptoScan** at the foot of the
+1. Stop the one that is running: press **Stop Demaratus** at the foot of the
    sidebar, or on a Mac quit it in the Dock. A copy that is still running
    keeps the old program in use, and on a Mac the new one then fails to open
    (error -47).
-2. Delete the old `CryptoScan` folder (Windows) or app (Mac), and download the
+2. Delete the old `Demaratus` folder (Windows) or app (Mac), and download the
    new one as above. Your findings and settings are kept.
 
 ### Remove it
 
-1. In CryptoScan, open **Settings** and press **Delete all CryptoScan data**
+1. In Demaratus, open **Settings** and press **Delete all Demaratus data**
    at the foot of the page. That deletes your findings and settings and stops
-   CryptoScan.
-2. Delete the `CryptoScan` folder (Windows) or the CryptoScan app (Mac). If
-   you installed from a terminal: `uv tool uninstall cryptoscan` or
-   `pipx uninstall cryptoscan`.
+   Demaratus.
+2. Delete the `Demaratus` folder (Windows) or the Demaratus app (Mac). If
+   you installed from a terminal: `uv tool uninstall demaratus` or
+   `pipx uninstall demaratus`.
 
 Nothing else is left on the computer. If you already deleted the program, the
-data is the folder `%LOCALAPPDATA%\cryptoscan` on Windows,
-`~/Library/Application Support/cryptoscan` on a Mac and
-`~/.local/share/cryptoscan` on Linux: delete it by hand.
+data is the folder `%LOCALAPPDATA%\demaratus` on Windows,
+`~/Library/Application Support/demaratus` on a Mac and
+`~/.local/share/demaratus` on Linux: delete it by hand.
 
 ## Use
 
 ### Web interface
 
-Start CryptoScan as above. It has no window of its own: the browser tab is all
+Start Demaratus as above. It has no window of its own: the browser tab is all
 of it, and closing the tab does not stop it.
 
-- **To come back to it**, start CryptoScan again (on a Mac, clicking its Dock
-  icon does the same): it opens a new tab on the one that is already running. A tab that CryptoScan did not open itself (an
+- **To come back to it**, start Demaratus again (on a Mac, clicking its Dock
+  icon does the same): it opens a new tab on the one that is already running. A tab that Demaratus did not open itself (an
   old tab, a typed address) is refused and tells you to do this.
 - **On a Mac** it stays in the Dock until you quit it there or press **Stop
-  CryptoScan**. It does not stop by itself: the Dock icon shows that it is
+  Demaratus**. It does not stop by itself: the Dock icon shows that it is
   running.
 - **On Windows** nothing shows that it is running, so it stops by itself about
   an hour after its last tab is closed, unless a scan is running. A tab that
   the browser has put to sleep counts as closed: if you come back to one and it
-  says CryptoScan has stopped, start CryptoScan again.
-- Started with `cryptoscan serve` in a terminal, it runs until you stop it,
-  and the way back is the link it printed. `cryptoscan-web` behaves as the
+  says Demaratus has stopped, start Demaratus again.
+- Started with `demaratus serve` in a terminal, it runs until you stop it,
+  and the way back is the link it printed. `demaratus-web` behaves as the
   Windows app does.
 
 Everything can be done from the browser. Start scans from the **Scan** page:
 type hosts or a network, or press **Choose a folder** to pick code folders in
 your system's usual folder window. Then work through the results under
-**Assets** and **Findings**. **Stop CryptoScan** at the foot of the sidebar
+**Assets** and **Findings**. **Stop Demaratus** at the foot of the sidebar
 stops it, after asking you to confirm. The interface listens on your own computer only (127.0.0.1) and cannot be exposed
 to the network.
 
@@ -162,19 +162,19 @@ The link in the message explains itself to the assistant. Through it the
 assistant can read your assets and findings, record progress on a finding, and
 scan an asset again to confirm a fix. It cannot scan anything new, delete
 anything or change settings. The link works only on your computer and only
-until CryptoScan stops; treat it like a password. What you paste into an
+until Demaratus stops; treat it like a password. What you paste into an
 assistant, and what it reads through the link, goes to that assistant's
 provider.
 
 ### Command line
 
 ```sh
-cryptoscan scan example.com ssh://host.example 10.0.0.5:8443 smtp://mail.example
-cryptoscan scan 192.168.1.0/24                     # find and scan services on a small network
-cryptoscan scan -f targets.txt --format json -o report.json
-cryptoscan scan example.com --issues-only --fail-on high   # exit status 2 on findings
+demaratus scan example.com ssh://host.example 10.0.0.5:8443 smtp://mail.example
+demaratus scan 192.168.1.0/24                     # find and scan services on a small network
+demaratus scan -f targets.txt --format json -o report.json
+demaratus scan example.com --issues-only --fail-on high   # exit status 2 on findings
 
-cryptoscan code ~/projects/shop-api ~/projects/shop-web    # source, configuration, keys
+demaratus code ~/projects/shop-api ~/projects/shop-web    # source, configuration, keys
 ```
 
 A network target is `[scheme://]host[:port]`. Schemes: `ssh`, `tls`, `https`,
@@ -182,8 +182,8 @@ A network target is `[scheme://]host[:port]`. Schemes: `ssh`, `tls`, `https`,
 Without a scheme, well-known ports decide the protocol and other ports are
 detected by connecting. For a network (`192.168.1.0/24` or `192.168.1.10-50`,
 at most 1024 addresses) each address is tried on a short list of ports
-(`--ports`) and every service found is scanned. `cryptoscan scan --help` and
-`cryptoscan code --help` list every option.
+(`--ports`) and every service found is scanned. `demaratus scan --help` and
+`demaratus code --help` list every option.
 
 **Only scan systems you own or are authorised to test.**
 
@@ -211,7 +211,7 @@ tls://shop.example:443
 
 ## Scan code
 
-`cryptoscan code <folder>` reads a source tree and reports, by file and line:
+`demaratus code <folder>` reads a source tree and reports, by file and line:
 
 | What | Examples |
 |---|---|
@@ -228,7 +228,7 @@ do not trust. To scan a remote repository, clone it first.
 Matching is by pattern, line by line. It shows where cryptography is named,
 not every way it is reached, and it can flag a line that is not a security
 use (an MD5 checksum, for example). Mark such a finding as a false positive,
-or add a comment containing `cryptoscan:ignore` to the line.
+or add a comment containing `demaratus:ignore` to the line.
 
 ## Keep the ratings current
 
@@ -256,13 +256,13 @@ owner, due date and history across scans.
 - In code, each use of an algorithm in a file is a finding.
 
 ```sh
-cryptoscan scan -f targets.txt --save
-cryptoscan code ~/projects/shop-api --save
-cryptoscan assets                                  # posture and open findings per endpoint
-cryptoscan findings --min-severity high            # what still needs work, worst first
-cryptoscan show 12                                 # one finding with its full history
-cryptoscan update 12 --status in_progress --owner "Ana" --due 2027-06-30 --comment "Upgrade planned"
-cryptoscan findings --all --format csv > findings.csv
+demaratus scan -f targets.txt --save
+demaratus code ~/projects/shop-api --save
+demaratus assets                                  # posture and open findings per endpoint
+demaratus findings --min-severity high            # what still needs work, worst first
+demaratus show 12                                 # one finding with its full history
+demaratus update 12 --status in_progress --owner "Ana" --due 2027-06-30 --comment "Upgrade planned"
+demaratus findings --all --format csv > findings.csv
 ```
 
 - Scanning the same endpoint or folder again updates its findings; it never
@@ -275,7 +275,7 @@ cryptoscan findings --all --format csv > findings.csv
 - `accepted_risk` and `false_positive` take a finding off the active list
   while keeping it on record.
 
-The database is a single local SQLite file (`--db`, or `CRYPTOSCAN_DB`; by default
+The database is a single local SQLite file (`--db`, or `DEMARATUS_DB`; by default
 in your per-user data directory). It lists weaknesses of real systems: protect
 it accordingly.
 
@@ -325,18 +325,18 @@ The JSON report carries the same data, plus certificate details and a stable
 
 - **SSH**: one connection. The server's first packet lists all its
   algorithms in the clear, before authentication.
-- **TLS**: CryptoScan builds its own handshake messages instead of driving a TLS
+- **TLS**: Demaratus builds its own handshake messages instead of driving a TLS
   library, so it can offer any algorithm regardless of what the local OpenSSL
   supports. It repeats the handshake, each time removing what the server chose,
   until the server refuses. To read the certificate on TLS 1.3 it completes
   the key exchange (including ML-KEM hybrids) and decrypts the server's reply.
   Typically 15 to 50 short connections per endpoint.
-- **Mail (STARTTLS)**: CryptoScan sends the one or two commands that ask an
+- **Mail (STARTTLS)**: Demaratus sends the one or two commands that ask an
   SMTP, IMAP or POP3 server to start TLS, then scans as for TLS.
 - **Networks**: one plain connection per address and port to see what is
-  open. Only the listed ports are tried; CryptoScan is not a general port scanner.
+  open. Only the listed ports are tried; Demaratus is not a general port scanner.
 
-CryptoScan never logs in, never sends application data and never completes a
+Demaratus never logs in, never sends application data and never completes a
 session. Connections are paced, and each endpoint has a connection budget.
 See [docs/architecture.md](docs/architecture.md).
 
@@ -352,14 +352,14 @@ See [docs/architecture.md](docs/architecture.md).
 - Results describe one address at one moment. Load-balanced services can
   differ between nodes.
 - The classification of each algorithm lives in
-  [`src/cryptoscan/catalog/data`](src/cryptoscan/catalog/data), and the judgements
-  that follow advice in [`policy.yaml`](src/cryptoscan/policy.yaml). They reflect
+  [`src/demaratus/catalog/data`](src/demaratus/catalog/data), and the judgements
+  that follow advice in [`policy.yaml`](src/demaratus/policy.yaml). They reflect
   published advice at the time of release; bring them up to date on the
   Settings page.
 
 ## Scope
 
-CryptoScan is meant to stay small: a utility for a small business or an
+Demaratus is meant to stay small: a utility for a small business or an
 independent contractor, run locally. It is not a hosted service and has no
 user accounts, scheduling or enterprise report formats. Ideas that fit that
 scope are welcome, in particular catalogue entries, code rules for more
@@ -368,12 +368,22 @@ libraries, and lab targets.
 ## Contributing and security
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). The most valuable contributions are
-catalogue entries and lab targets. To report a vulnerability in CryptoScan
+catalogue entries and lab targets. To report a vulnerability in Demaratus
 itself, see [SECURITY.md](SECURITY.md).
+
+## The name
+
+Demaratus was a king of Sparta living in exile at the Persian court when he
+learned that Xerxes was preparing to invade Greece. He sent a warning home
+that no guard on the road could read: he scraped the wax off a writing tablet,
+wrote on the wood beneath, and covered it with fresh wax, so that it looked
+blank (Herodotus, *Histories* 7.239). It is one of the oldest secret messages
+on record, and it was an early warning of a threat that had not yet arrived.
+This tool is named for both.
 
 ## Author
 
-CryptoScan is written by Dominic Chorafakis, co-authored with Anthropic's
+Demaratus is written by Dominic Chorafakis, co-authored with Anthropic's
 Claude Fable 5.2.
 
 ## Licence

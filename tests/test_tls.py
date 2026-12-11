@@ -9,12 +9,12 @@ from collections.abc import Callable
 
 import pytest
 
-from cryptoscan.catalog import load_catalog
-from cryptoscan.models import PQStatus, Role, Severity, Verdict
-from cryptoscan.probes.net import ParseError
-from cryptoscan.probes.target import Target
-from cryptoscan.probes.tls.handshake13 import keys_from_transcript_hash
-from cryptoscan.probes.tls.wire import (
+from demaratus.catalog import load_catalog
+from demaratus.models import PQStatus, Role, Severity, Verdict
+from demaratus.probes.net import ParseError
+from demaratus.probes.target import Target
+from demaratus.probes.tls.handshake13 import keys_from_transcript_hash
+from demaratus.probes.tls.wire import (
     HRR_RANDOM,
     TLS12,
     TLS13,
@@ -26,7 +26,7 @@ from cryptoscan.probes.tls.wire import (
     parse_server_hello,
     parse_server_key_exchange,
 )
-from cryptoscan.scanner import ScanOptions, scan_target
+from demaratus.scanner import ScanOptions, scan_target
 
 from .conftest import TcpServer
 
@@ -186,7 +186,7 @@ def test_scan_classical_tls_server(tls_server: Callable[..., TcpServer]) -> None
 
     # The certificate is read both from TLS 1.2 (plaintext) and TLS 1.3 (decrypted).
     assert len(result.certificates) == 1
-    assert result.certificates[0]["subject"] == "CN=cryptoscan-test"
+    assert result.certificates[0]["subject"] == "CN=demaratus-test"
     assert result.certificates[0]["key_bits"] == 2048
     auth = {(o.context, o.name) for o in result.observations if o.role is Role.AUTHENTICATION}
     assert ("X.509 leaf public key", "RSA 2048") in auth
@@ -204,7 +204,7 @@ def test_scan_tls13_only_server_reads_the_encrypted_certificate(
     assert result.reachable
     assert {o.name for o in result.observations if o.role is Role.PROTOCOL} == {"TLS 1.3"}
     assert not [o for o in result.observations if o.role is Role.CIPHER_SUITE]
-    assert result.certificates and result.certificates[0]["subject"] == "CN=cryptoscan-test"
+    assert result.certificates and result.certificates[0]["subject"] == "CN=demaratus-test"
     assert result.negotiations[-1].algorithm is None  # a TLS 1.2-only client cannot connect
 
 

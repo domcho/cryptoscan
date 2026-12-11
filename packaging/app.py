@@ -1,4 +1,4 @@
-"""Entry point of the downloadable app (built by ``cryptoscan.spec``).
+"""Entry point of the downloadable app (built by ``demaratus.spec``).
 
 Double-clicked, it starts the web interface and opens the browser. The two
 flags are for the app's own use: the folder dialog, and the check that a build
@@ -13,7 +13,7 @@ import sys
 def self_test() -> int:
     """Start the interface on a spare port, fetch a page and a bundled file, and stop.
 
-    The Mac app also needs Tk for its event loop (``cryptoscan.web.macapp``):
+    The Mac app also needs Tk for its event loop (``demaratus.web.macapp``):
     without it the app starts, but cannot be opened a second time.
     """
     import http.client
@@ -21,12 +21,12 @@ def self_test() -> int:
     import threading
     from pathlib import Path
 
-    from cryptoscan.web import make_server
-    from cryptoscan.web.picker import emit
-    from cryptoscan.web.server import COOKIE, HOST
+    from demaratus.web import make_server
+    from demaratus.web.picker import emit
+    from demaratus.web.server import COOKIE, HOST
 
     if sys.platform == "darwin" and getattr(sys, "frozen", False):
-        from cryptoscan.web import macapp
+        from demaratus.web import macapp
 
         if not macapp.available():
             return 1
@@ -58,14 +58,14 @@ def self_test() -> int:
 
 
 def main() -> int:
-    from cryptoscan.web.picker import PICK_FLAG, run_dialog
+    from demaratus.web.picker import PICK_FLAG, run_dialog
 
     if sys.argv[1:] == [PICK_FLAG]:
         run_dialog()
         return 0
     if sys.argv[1:] == ["--self-test"]:
         return self_test()
-    from cryptoscan.web import launch
+    from demaratus.web import launch
 
     return launch()
 

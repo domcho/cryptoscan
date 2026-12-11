@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from cryptoscan.catalog import load_catalog
-from cryptoscan.classify import observe
-from cryptoscan.cli import EXIT_ERROR, EXIT_OK, main
-from cryptoscan.models import EndpointResult, Role, Severity, Verdict
-from cryptoscan.store import Status, Store, StoreError, clean_text
+from demaratus.catalog import load_catalog
+from demaratus.classify import observe
+from demaratus.cli import EXIT_ERROR, EXIT_OK, main
+from demaratus.models import EndpointResult, Role, Severity, Verdict
+from demaratus.store import Status, Store, StoreError, clean_text
 
 from .conftest import TcpServer
 
@@ -232,7 +232,7 @@ def test_version_1_database_is_upgraded(tmp_path: Path) -> None:
     """Version 1 had one finding per weak option; they become one per endpoint."""
     import sqlite3
 
-    from cryptoscan import store as store_module
+    from demaratus import store as store_module
 
     path = tmp_path / "old.db"
     with Store(path) as new:

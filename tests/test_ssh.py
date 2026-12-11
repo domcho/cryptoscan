@@ -6,11 +6,11 @@ from collections.abc import Callable
 
 import pytest
 
-from cryptoscan.models import ClassicalStatus, PQStatus, Role, Severity, Verdict
-from cryptoscan.probes.net import ParseError
-from cryptoscan.probes.ssh import parse_kexinit
-from cryptoscan.probes.target import Target
-from cryptoscan.scanner import ScanOptions, scan_target
+from demaratus.models import ClassicalStatus, PQStatus, Role, Severity, Verdict
+from demaratus.probes.net import ParseError
+from demaratus.probes.ssh import parse_kexinit
+from demaratus.probes.target import Target
+from demaratus.scanner import ScanOptions, scan_target
 
 from .conftest import TcpServer, ssh_kexinit_packet, ssh_name_list
 

@@ -4,6 +4,18 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-10
+
+### Changed
+
+- CryptoScan is now called Demaratus. The commands are `demaratus` and
+  `demaratus-web`, the downloads are `Demaratus-Windows.zip` and
+  `Demaratus-Mac.zip`, the data folder is `demaratus`, the environment
+  variables start with `DEMARATUS_` and the comment that silences a line is
+  `demaratus:ignore`. To keep the findings of 0.1.0, rename its data folder
+  `cryptoscan` to `demaratus` and the file `cryptoscan.db` in it to
+  `demaratus.db`.
+
 ## [0.1.0] - 2026-12-10
 
 ### Added

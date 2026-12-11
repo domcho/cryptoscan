@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from cryptoscan.catalog import load_catalog
-from cryptoscan.classify import assess, key_exchange_verdict, observe, observe_suite
-from cryptoscan.models import ClassicalStatus, PQStatus, Rating, Role, Severity, Verdict
+from demaratus.catalog import load_catalog
+from demaratus.classify import assess, key_exchange_verdict, observe, observe_suite
+from demaratus.models import ClassicalStatus, PQStatus, Rating, Role, Severity, Verdict
 
 OK = ClassicalStatus.OK
 

@@ -10,19 +10,19 @@ from pathlib import Path
 import pytest
 from cryptography import x509
 
-from cryptoscan import policy
-from cryptoscan.catalog import load_catalog
-from cryptoscan.classify import observe
-from cryptoscan.cli import EXIT_ERROR, main
-from cryptoscan.code import scan_code
-from cryptoscan.code.rules import load_rules
-from cryptoscan.discover import is_network
-from cryptoscan.models import ClassicalStatus, EndpointResult, Role, Verdict
-from cryptoscan.probes.net import Connection, Dialer
-from cryptoscan.probes.target import TargetError, parse_target
-from cryptoscan.probes.tls.certs import describe_certificate
-from cryptoscan.probes.tls.wire import ReplyKind, read_server_reply
-from cryptoscan.store import Status, Store
+from demaratus import policy
+from demaratus.catalog import load_catalog
+from demaratus.classify import observe
+from demaratus.cli import EXIT_ERROR, main
+from demaratus.code import scan_code
+from demaratus.code.rules import load_rules
+from demaratus.discover import is_network
+from demaratus.models import ClassicalStatus, EndpointResult, Role, Verdict
+from demaratus.probes.net import Connection, Dialer
+from demaratus.probes.target import TargetError, parse_target
+from demaratus.probes.tls.certs import describe_certificate
+from demaratus.probes.tls.wire import ReplyKind, read_server_reply
+from demaratus.store import Status, Store
 
 from .conftest import TcpServer
 from .test_web import Client, web  # noqa: F401  (the fixture)

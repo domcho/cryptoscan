@@ -1,7 +1,7 @@
 # The algorithm catalogue
 
 The classification of network algorithms comes from the YAML files in
-`src/cryptoscan/catalog/data`, and the judgements that follow advice from the
+`src/demaratus/catalog/data`, and the judgements that follow advice from the
 policy (below). Probes collect names and code points; the only ratings made in
 code are the size floors and cipher-string tokens listed under
 [Matching](#matching). To change how something is rated, edit the catalogue.
@@ -12,7 +12,7 @@ code are the size floors and cipher-string tokens listed under
 | `tls.yaml` | TLS groups, cipher suites and their components, signature schemes, protocol versions. |
 | `x509.yaml` | Certificate public key and signature algorithms, by OID. |
 
-Code scanning has its own file, `src/cryptoscan/code/data/rules.yaml`: the
+Code scanning has its own file, `src/demaratus/code/data/rules.yaml`: the
 patterns that find cryptography in source and configuration, and a table that
 rates the algorithm names those patterns capture. Its header explains the
 fields. Ratings use the same values as below.
@@ -48,10 +48,10 @@ fact, and the **policy** decides the rating:
 
 | Catalogue field | Meaning |
 |---|---|
-| `curve: x25519` | A classical elliptic-curve algorithm on this curve. Names are listed in `CURVES` in `src/cryptoscan/policy.py`; `other` is a curve not listed. |
+| `curve: x25519` | A classical elliptic-curve algorithm on this curve. Names are listed in `CURVES` in `src/demaratus/policy.py`; `other` is a curve not listed. |
 | `bits: 2048` | RSA key or finite-field DH group size. |
 
-The policy is `src/cryptoscan/policy.yaml`:
+The policy is `src/demaratus/policy.yaml`:
 
 | Setting | Default (2026-12-10) |
 |---|---|
@@ -69,7 +69,7 @@ in code with no curve, has no fact to judge and keeps `ok`.
 
 A user changes all of this on the **Settings** page of the web interface.
 Their changes are kept in `policy.yaml` in the per-user data folder (next to
-the default database, whatever `--db` says; `CRYPTOSCAN_POLICY` names another file), which holds only the
+the default database, whatever `--db` says; `DEMARATUS_POLICY` names another file), which holds only the
 values that differ from the defaults. Command-line scans read the same file.
 A changed policy applies to scans made after the change.
 

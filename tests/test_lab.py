@@ -1,6 +1,6 @@
 """Integration tests against the Docker lab (see lab/docker-compose.yml).
 
-Skipped unless CRYPTOSCAN_LAB=1. These are the ground-truth tests: each target
+Skipped unless DEMARATUS_LAB=1. These are the ground-truth tests: each target
 has a known configuration, and the scanner must report exactly that posture.
 """
 
@@ -10,13 +10,13 @@ import os
 
 import pytest
 
-from cryptoscan.models import EndpointResult, PQStatus, Role, Verdict
-from cryptoscan.probes.target import parse_target
-from cryptoscan.scanner import scan_target
+from demaratus.models import EndpointResult, PQStatus, Role, Verdict
+from demaratus.probes.target import parse_target
+from demaratus.scanner import scan_target
 
 pytestmark = [
     pytest.mark.lab,
-    pytest.mark.skipif(os.environ.get("CRYPTOSCAN_LAB") != "1", reason="set CRYPTOSCAN_LAB=1"),
+    pytest.mark.skipif(os.environ.get("DEMARATUS_LAB") != "1", reason="set DEMARATUS_LAB=1"),
 ]
 
 

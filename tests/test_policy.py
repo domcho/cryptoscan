@@ -4,14 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from cryptoscan import policy
-from cryptoscan.catalog import load_catalog
-from cryptoscan.classify import observe
-from cryptoscan.code.rules import load_rules
-from cryptoscan.models import ClassicalStatus, PQStatus, Rating, Role, Severity
-from cryptoscan.policy import PolicyError
-from cryptoscan.probes.tls.certs import _size_adjusted
-from cryptoscan.probes.tls.probe import _dh_adjusted
+from demaratus import policy
+from demaratus.catalog import load_catalog
+from demaratus.classify import observe
+from demaratus.code.rules import load_rules
+from demaratus.models import ClassicalStatus, PQStatus, Rating, Role, Severity
+from demaratus.policy import PolicyError
+from demaratus.probes.tls.certs import _size_adjusted
+from demaratus.probes.tls.probe import _dh_adjusted
 
 WEAK, OK, BROKEN = ClassicalStatus.WEAK, ClassicalStatus.OK, ClassicalStatus.BROKEN
 KEX, AUTH = Role.KEY_EXCHANGE, Role.AUTHENTICATION

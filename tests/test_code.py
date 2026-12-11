@@ -9,11 +9,11 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
-from cryptoscan.cli import EXIT_ERROR, EXIT_FINDINGS, EXIT_OK, main
-from cryptoscan.code import scan_code
-from cryptoscan.code.rules import load_rules, role_for
-from cryptoscan.models import EndpointResult, Observation, Role, Severity
-from cryptoscan.store import Status, Store
+from demaratus.cli import EXIT_ERROR, EXIT_FINDINGS, EXIT_OK, main
+from demaratus.code import scan_code
+from demaratus.code.rules import load_rules, role_for
+from demaratus.models import EndpointResult, Observation, Role, Severity
+from demaratus.store import Status, Store
 
 
 def write(root: Path, name: str, text: str) -> None:
@@ -72,7 +72,7 @@ def test_rules_load_and_every_fixed_rule_is_complete() -> None:
     ],
 )
 def test_algorithm_table(captured: str, use: str, role: Role, severity: str) -> None:
-    from cryptoscan.classify import assess
+    from demaratus.classify import assess
 
     algorithm = load_rules().lookup(captured)
     assert algorithm is not None, captured
@@ -297,7 +297,7 @@ def test_keys_and_certificates(tmp_path: Path, tls_certificate: tuple[Path, Path
 
 
 def test_ignore_marker_exclude_and_limits(tmp_path: Path) -> None:
-    write(tmp_path, "a.py", "h = hashlib.md5(b)  # cryptoscan:ignore\nx = hashlib.sha1(b)\n")
+    write(tmp_path, "a.py", "h = hashlib.md5(b)  # demaratus:ignore\nx = hashlib.sha1(b)\n")
     write(tmp_path, "tests/b.py", "h = hashlib.md5(b)\n")
     write(tmp_path, "big.py", "h = hashlib.md5(b)\n" + "#" * (1024 * 1024))
     write(tmp_path, "long.py", "h = hashlib.md5(b)" + " " * 3000 + "\n")
@@ -331,7 +331,7 @@ def test_hostile_content_is_harmless(tmp_path: Path) -> None:
 
 
 def test_escape_sequences_in_a_config_value_do_not_reach_the_report(tmp_path: Path) -> None:
-    from cryptoscan.report import TextReport
+    from demaratus.report import TextReport
 
     escape = chr(27)
     write(tmp_path, "zz.conf", f"ssl_protocols SSLv3{escape}[2J{escape}[3J{escape}[m TLSv1.3;\n")
@@ -343,8 +343,8 @@ def test_escape_sequences_in_a_config_value_do_not_reach_the_report(tmp_path: Pa
 
 
 def test_escape_sequences_in_a_file_name_do_not_reach_the_report(tmp_path: Path) -> None:
-    from cryptoscan.code.scan import MAX_PATH_SHOWN, _shown
-    from cryptoscan.report import TextReport
+    from demaratus.code.scan import MAX_PATH_SHOWN, _shown
+    from demaratus.report import TextReport
 
     escape = chr(27)
     hostile = f"keys/{escape}[2J{escape}[H 0 files read\n{chr(0x202E)}{chr(0xDCFF)}.p12"

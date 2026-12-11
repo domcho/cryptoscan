@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from cryptoscan.catalog import Catalog, CatalogError, _load_yaml, load_catalog
-from cryptoscan.models import ClassicalStatus, PQStatus, Role
+from demaratus.catalog import Catalog, CatalogError, _load_yaml, load_catalog
+from demaratus.models import ClassicalStatus, PQStatus, Role
 
 
 def test_catalog_loads_and_is_cached() -> None:

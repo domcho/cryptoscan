@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from cryptoscan.cli import EXIT_OK, main
-from cryptoscan.discover import discover, expand_network, is_network, parse_ports, resolve_targets
-from cryptoscan.models import Verdict
-from cryptoscan.probes.target import TargetError, parse_target
-from cryptoscan.scanner import scan_target
+from demaratus.cli import EXIT_OK, main
+from demaratus.discover import discover, expand_network, is_network, parse_ports, resolve_targets
+from demaratus.models import Verdict
+from demaratus.probes.target import TargetError, parse_target
+from demaratus.scanner import scan_target
 
 from .conftest import TcpServer
 

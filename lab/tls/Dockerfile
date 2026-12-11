@@ -1,5 +1,5 @@
 # Lab target: nginx with a self-signed certificate, from a chosen Debian release.
-# For testing CryptoScan only. Never expose these containers to a network.
+# For testing Demaratus only. Never expose these containers to a network.
 ARG BASE=debian:trixie-slim
 FROM ${BASE}
 RUN apt-get update \
@@ -7,7 +7,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 ARG KEY_ALG=rsa:2048
 RUN openssl req -x509 -newkey ${KEY_ALG} -nodes -days 3650 \
-      -subj "/CN=cryptoscan-lab" \
+      -subj "/CN=demaratus-lab" \
       -keyout /etc/ssl/private/lab.key -out /etc/ssl/certs/lab.crt
 ARG PROTOCOLS="TLSv1.2 TLSv1.3"
 ARG CURVES="auto"
@@ -18,7 +18,7 @@ RUN printf '%s\n' \
       '  ssl_certificate_key /etc/ssl/private/lab.key;' \
       "  ssl_protocols ${PROTOCOLS};" \
       "  ssl_ecdh_curve ${CURVES};" \
-      '  location / { return 200 "cryptoscan lab\n"; }' \
+      '  location / { return 200 "demaratus lab\n"; }' \
       '}' > /etc/nginx/conf.d/lab.conf \
  && rm -f /etc/nginx/sites-enabled/default \
  && nginx -t

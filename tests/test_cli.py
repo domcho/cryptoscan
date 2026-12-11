@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from cryptoscan import __version__
-from cryptoscan.cli import EXIT_ERROR, EXIT_FINDINGS, EXIT_OK, main
+from demaratus import __version__
+from demaratus.cli import EXIT_ERROR, EXIT_FINDINGS, EXIT_OK, main
 
 from .conftest import TcpServer
 
@@ -40,7 +40,7 @@ def test_json_report_and_protocol_detection(
     assert code == EXIT_OK
     document = json.loads(report.read_text(encoding="utf-8"))
     assert document["schema_version"] == 1
-    assert document["tool"] == {"name": "cryptoscan", "version": __version__}
+    assert document["tool"] == {"name": "demaratus", "version": __version__}
     (result,) = document["results"]
     assert result["protocol"] == "ssh"
     assert result["verdict"] == "classical_only"
@@ -84,7 +84,7 @@ def test_targets_file_and_limit(
 @pytest.mark.parametrize("argv", [["scan"], ["scan", "ftp://example.com"], ["scan", "bad host"]])
 def test_bad_input_is_an_error(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
     assert main(argv) == EXIT_ERROR
-    assert "cryptoscan: error:" in capsys.readouterr().err
+    assert "demaratus: error:" in capsys.readouterr().err
 
 
 def test_unreachable_target_is_an_error(capsys: pytest.CaptureFixture[str]) -> None:

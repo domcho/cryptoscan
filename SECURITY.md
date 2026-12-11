@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Please report vulnerabilities in CryptoScan privately, through **Security >
+Please report vulnerabilities in Demaratus privately, through **Security >
 Report a vulnerability** on this repository (GitHub private vulnerability
 reporting). Do not open a public issue.
 
@@ -14,20 +14,20 @@ Only the latest release receives security fixes while the project is pre-1.0.
 
 ## What counts
 
-CryptoScan reads data from servers it does not control. Anything a hostile or
-compromised endpoint can do to the machine running CryptoScan is in scope, for
+Demaratus reads data from servers it does not control. Anything a hostile or
+compromised endpoint can do to the machine running Demaratus is in scope, for
 example:
 
 - a crash, hang, or unbounded memory or CPU use caused by a server's reply;
 - terminal escape sequences or other injection through data taken from a
   server (banners, algorithm names, certificate fields) into reports;
-- CryptoScan sending more than a handshake, or connecting to a host other than
+- Demaratus sending more than a handshake, or connecting to a host other than
   the target given.
 
 A wrong classification (an algorithm rated safe that is not, or the reverse)
 is a correctness bug with security impact: please report it, publicly is fine.
 
-## Safety properties CryptoScan aims to keep
+## Safety properties Demaratus aims to keep
 
 - **Handshakes only.** No login attempts, no application data, no session is
   ever completed.
@@ -35,13 +35,13 @@ is a correctness bug with security impact: please report it, publicly is fine.
   deadline; parsers are bounds-checked and fuzzed in the test suite.
 - **No trust decisions.** Certificates are inspected, never trusted, and no
   application data is sent over any connection that is established.
-- **Explicit targets.** CryptoScan contacts only the hosts and networks it is
+- **Explicit targets.** Demaratus contacts only the hosts and networks it is
   given, at a limited rate, with a per-endpoint connection budget and a cap on
   the number of targets per run. Given a small network (for example a /24), it
   tries a short list of ports (15 unless you change it) on each address with one plain TCP
   connection, up to 1024 addresses; it never chooses addresses itself.
 - **Untrusted text is sanitised** before it reaches a terminal or a report.
-- **No telemetry.** CryptoScan makes no network connections other than to targets.
+- **No telemetry.** Demaratus makes no network connections other than to targets.
 - **Few dependencies.** `cryptography` and `PyYAML` only; YAML is loaded with
   the safe loader.
 
@@ -49,5 +49,5 @@ The design notes behind these are in [docs/security-design.md](docs/security-des
 
 ## Responsible use
 
-CryptoScan is for assessing systems you own or are authorised to test.
+Demaratus is for assessing systems you own or are authorised to test.
 Unauthorised scanning may be unlawful where you are.

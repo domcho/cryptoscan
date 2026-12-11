@@ -20,10 +20,10 @@ from cryptography.x509.oid import NameOID
 @pytest.fixture(autouse=True)
 def own_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """Each test has its own (absent) settings file, never the user's."""
-    from cryptoscan import policy
+    from demaratus import policy
 
     path = tmp_path / "settings" / "policy.yaml"
-    monkeypatch.setenv("CRYPTOSCAN_POLICY", str(path))
+    monkeypatch.setenv("DEMARATUS_POLICY", str(path))
     policy.forget()
     yield path
     policy.forget()
@@ -118,7 +118,7 @@ def ssh_server() -> Iterator[Callable[..., TcpServer]]:
 def tls_certificate(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
     """A throwaway self-signed RSA-2048 certificate and key, as PEM files."""
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "cryptoscan-test")])
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "demaratus-test")])
     now = datetime.datetime.now(datetime.UTC)
     cert = (
         x509.CertificateBuilder()

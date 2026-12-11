@@ -1,12 +1,12 @@
-# CryptoScan test lab: servers with known cryptographic configurations.
+# Demaratus test lab: servers with known cryptographic configurations.
 #
 #   docker compose -f lab/docker-compose.yml up -d --build
-#   CRYPTOSCAN_LAB=1 pytest -m lab
+#   DEMARATUS_LAB=1 pytest -m lab
 #   docker compose -f lab/docker-compose.yml down
 #
 # Every port is bound to 127.0.0.1 only. The expected result for each target
 # is asserted in tests/test_lab.py.
-name: cryptoscan-lab
+name: demaratus-lab
 
 services:
   ssh-classical:      # OpenSSH 9.2 restricted to classical key exchange

@@ -953,11 +953,12 @@ def scan_page(
         "<h2>Network</h2>"
         "<p class=muted>One per line: a host, <code>host:port</code>, "
         "<code>ssh://host</code>, <code>smtp://host</code>, or a small network such as "
-        "<code>192.168.1.0/24</code>. Each address of a network is tried on the ports below, "
-        "and every SSH or TLS service found is scanned.</p>"
+        "<code>192.168.1.0/24</code>. A host given without a port, and each address of a "
+        "network, is tried on the ports below, and every SSH or TLS service found is "
+        "scanned.</p>"
         '<textarea name=targets rows=5 required placeholder="192.168.1.0/24&#10;example.com">'
         "</textarea>"
-        f'<label>Ports for networks <input name=ports value="{e(ports)}"></label>'
+        f'<label>Ports to try <input name=ports value="{e(ports)}"></label>'
         "<label class=check><input type=checkbox name=authorised value=yes required> "
         "I own these systems or am authorised to test them.</label>"
         f"<button{disabled}>Scan network</button></form>"

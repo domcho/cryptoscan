@@ -4,7 +4,15 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-11
+
+### Changed
+
+- A host given with no scheme and no port (`192.168.1.10`, `example.com`) is
+  now tried on the usual ports (SSH, HTTPS, mail and others), and every
+  service found is scanned. Before, only port 443 was tried. `host:port` and
+  `scheme://host` still scan that one endpoint. When nothing answers, the
+  message says so and how to give another port.
 
 ### Added
 

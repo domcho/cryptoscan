@@ -72,8 +72,10 @@ def parse_target(text: str) -> Target:
     Without a scheme the
     protocol is chosen from well-known ports (22 is SSH, 443 is TLS, ...) and
     is otherwise left as ``auto`` to be detected when scanning. Without a port
-    the scheme's default is used, and a bare host means TLS on 443. IPv6
-    addresses go in square brackets.
+    the scheme's default is used, and a bare host means TLS on 443 (callers
+    that take targets from a person search a bare host's ports instead: see
+    ``demaratus.discover.resolve_targets``). IPv6 addresses go in square
+    brackets.
     """
     text = text.strip()
     match = _TARGET.fullmatch(text)
@@ -109,6 +111,12 @@ def parse_target(text: str) -> Target:
     if port in _STARTTLS_PORTS:
         return Target(host, port, _STARTTLS_PORTS[port])
     return Target(host, port, "tls" if port in _TLS_PORTS else AUTO)
+
+
+def is_bare_host(text: str) -> bool:
+    """True if ``text`` is a host with no scheme and no port, such as ``example.com``."""
+    match = _TARGET.fullmatch(text.strip())
+    return match is not None and match["scheme"] is None and match["port"] is None
 
 
 def _is_ipv4(host: str) -> bool:

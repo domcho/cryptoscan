@@ -13,7 +13,13 @@ from pathlib import Path
 
 from demaratus import __version__
 from demaratus.code import scan_code
-from demaratus.discover import DEFAULT_MAX_HOSTS, DEFAULT_PORTS, parse_ports, resolve_targets
+from demaratus.discover import (
+    DEFAULT_MAX_HOSTS,
+    DEFAULT_PORTS,
+    NOTHING_OPEN,
+    parse_ports,
+    resolve_targets,
+)
 from demaratus.models import EndpointResult, Severity
 from demaratus.policy import PolicyError
 from demaratus.probes.target import Target, TargetError
@@ -30,7 +36,9 @@ targets:
   [scheme://]host[:port]   scheme is ssh, tls, https, smtps, imaps, pop3s,
                            ldaps, or smtp, imap, pop3 (STARTTLS). Without a
                            scheme, well-known ports decide and other ports
-                           are detected. A bare host means port 443.
+                           are detected.
+  host                     with no scheme and no port, it is tried on --ports
+                           and every open one is scanned.
   network                  192.168.1.0/24 or 192.168.1.10-50: every address
                            is tried on --ports and open ones are scanned.
   examples: example.com  ssh://host.example  10.0.0.5:8443  smtp://mail.example
@@ -94,7 +102,7 @@ def build_parser() -> argparse.ArgumentParser:
     )  # fmt: skip
     scan.add_argument(
         "--ports", type=parse_ports, default=DEFAULT_PORTS, metavar="LIST",
-        help="ports tried on each address of a network target (default: "
+        help="ports tried on a host given without one and on each address of a network (default: "
         + ",".join(map(str, DEFAULT_PORTS)) + ")",
     )  # fmt: skip
     scan.add_argument(
@@ -243,7 +251,7 @@ def _scan(args: argparse.Namespace) -> int:
         args.targets, args.targets_file, args.ports, args.max_hosts, show_progress
     )
     if not targets:
-        raise TargetError("nothing to scan: no targets given, or no open ports found")
+        raise TargetError(NOTHING_OPEN if args.targets or args.targets_file else "no targets given")
     if len(targets) > args.max_targets:
         raise TargetError(
             f"{len(targets)} targets exceed the limit of {args.max_targets}; "
@@ -353,7 +361,10 @@ def _collect_targets(
         if show_progress:
             print(f"found {target}", file=sys.stderr)
 
-    return resolve_targets(raw, ports, max_hosts=max_hosts, on_open=found)
+    def silent(host: str) -> None:
+        print(f"demaratus: nothing answered at {host}", file=sys.stderr)
+
+    return resolve_targets(raw, ports, max_hosts=max_hosts, on_open=found, on_silent=silent)
 
 
 def _positive_float(text: str) -> float:

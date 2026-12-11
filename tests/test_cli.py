@@ -77,7 +77,7 @@ def test_targets_file_and_limit(
     assert server.connections == 1  # duplicates are scanned once
     capsys.readouterr()
 
-    assert main(["scan", "a.example", "b.example", "--max-targets", "1"]) == EXIT_ERROR
+    assert main(["scan", "ssh://a.example", "ssh://b.example", "--max-targets", "1"]) == EXIT_ERROR
     assert "exceed the limit" in capsys.readouterr().err
 
 

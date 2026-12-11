@@ -53,6 +53,28 @@ def test_discover_finds_only_open_ports(ssh_server: Callable[..., TcpServer]) ->
     assert [(t.host, t.port) for t in found] == [("127.0.0.1", server.port)]
 
 
+def test_bare_host_is_searched_on_the_ports(ssh_server: Callable[..., TcpServer]) -> None:
+    server = ssh_server(kex=["curve25519-sha256"])
+    with socket.socket() as spare:
+        spare.bind(("127.0.0.1", 0))
+        closed = spare.getsockname()[1]  # bound but not listening
+        silent: list[str] = []
+        targets = resolve_targets(
+            ["127.0.0.1", "LOCALHOST"], [server.port, closed], timeout=0.5, on_silent=silent.append
+        )
+        assert {str(t) for t in targets} == {
+            f"auto://127.0.0.1:{server.port}",
+            f"auto://localhost:{server.port}",
+        }
+        assert silent == []
+        # An endpoint is taken as given, and a host where nothing is open is reported.
+        targets = resolve_targets(
+            [f"127.0.0.1:{closed}", "127.0.0.1"], [closed], timeout=0.5, on_silent=silent.append
+        )
+        assert [str(t) for t in targets] == [f"auto://127.0.0.1:{closed}"]
+        assert silent == ["127.0.0.1"]
+
+
 def test_resolve_targets_mixes_and_deduplicates(ssh_server: Callable[..., TcpServer]) -> None:
     server = ssh_server(kex=["curve25519-sha256"])
     one = f"127.0.0.1:{server.port}"

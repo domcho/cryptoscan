@@ -203,9 +203,11 @@ demaratus code ~/projects/shop-api ~/projects/shop-web    # source, configuratio
 A network target is `[scheme://]host[:port]`. Schemes: `ssh`, `tls`, `https`,
 `smtps`, `imaps`, `pop3s`, `ldaps`, and `smtp`, `imap`, `pop3` for STARTTLS.
 Without a scheme, well-known ports decide the protocol and other ports are
-detected by connecting. For a network (`192.168.1.0/24` or `192.168.1.10-50`,
-at most 1024 addresses) each address is tried on a short list of ports
-(`--ports`) and every service found is scanned. `demaratus scan --help` and
+detected by connecting. A host with no scheme and no port (`example.com`,
+`192.168.1.10`) is tried on a short list of ports (`--ports`: SSH, HTTPS,
+mail and others) and every service found is scanned. The same happens for
+each address of a network (`192.168.1.0/24` or `192.168.1.10-50`, at most
+1024 addresses). The web interface takes the same targets. `demaratus scan --help` and
 `demaratus code --help` list every option.
 
 **Only scan systems you own or are authorised to test.**

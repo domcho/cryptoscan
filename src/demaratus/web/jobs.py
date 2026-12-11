@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from demaratus.code import scan_code
-from demaratus.discover import DEFAULT_MAX_HOSTS, resolve_targets
+from demaratus.discover import DEFAULT_MAX_HOSTS, NOTHING_OPEN, resolve_targets
 from demaratus.models import EndpointResult, Severity
 from demaratus.policy import PolicyError
 from demaratus.probes.target import Target, TargetError
@@ -206,12 +206,21 @@ class JobRunner:
         def searching(done: int, total: int) -> None:
             job.progress(phase, done, total, "connections tried", job.current)
 
+        def silent(host: str) -> None:
+            job.say(f"Nothing answered at {host}")
+            job.note("info", host, "no open port")
+
         job.progress(phase, 0, 0, "")
         targets = resolve_targets(
-            specs, ports, max_hosts=DEFAULT_MAX_HOSTS, on_open=found, on_progress=searching
+            specs,
+            ports,
+            max_hosts=DEFAULT_MAX_HOSTS,
+            on_open=found,
+            on_progress=searching,
+            on_silent=silent,
         )
         if not targets:
-            raise TargetError("nothing to scan: no open ports were found")
+            raise TargetError(NOTHING_OPEN)
         if len(targets) > MAX_TARGETS:
             raise TargetError(f"{len(targets)} endpoints found; the limit is {MAX_TARGETS}")
         job.say(f"Scanning {len(targets)} endpoint{'s' if len(targets) != 1 else ''} ...")

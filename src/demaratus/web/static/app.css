@@ -81,6 +81,7 @@ footer {
   padding: 1rem 2rem 1.5rem; color: var(--muted); font-size: .8125rem;
 }
 footer span { overflow-wrap: anywhere; }
+footer a { color: inherit; }
 body.solo { display: block; }
 body.solo main {
   max-width: 34rem; margin: 14vh auto 0; padding: 2rem; flex: none;
@@ -111,6 +112,7 @@ pre {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 1rem 1.25rem;
   overflow: auto; max-height: 28rem; line-height: 1.6;
 }
+.notes { overflow-wrap: anywhere; }
 .crumb { margin: 0 0 .5rem; font-size: .8125rem; }
 .meta, .parts, .places { display: flex; flex-wrap: wrap; gap: .1rem 1.5rem; max-width: none; }
 .meta { font-size: .875rem; }

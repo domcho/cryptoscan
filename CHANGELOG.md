@@ -4,6 +4,19 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Check for updates. The Help page has a **Check for updates** button, and
+  `demaratus check-updates` does the same on the command line. Demaratus
+  never checks by itself. When a newer version is released, the page shows
+  what is new and how to update this copy.
+
+### Changed
+
+- The release notes on GitHub are this changelog's section for the version.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

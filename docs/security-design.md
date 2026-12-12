@@ -91,8 +91,19 @@ interface.
 Reports are written only where the user directs. The tracking database is a
 local file created readable by its owner only (on POSIX; on Windows it
 inherits the profile directory's permissions). It is not encrypted. Demaratus
-sends nothing anywhere else: no telemetry, no update checks, no remote
-lookups, and the web interface loads nothing from the internet.
+sends nothing anywhere else: no telemetry, no remote lookups, and the web
+interface loads nothing from the internet.
+
+The one exception is an update check, and only when the user asks for it
+(**Check for updates** on the Help page, a form post with the CSRF token, or
+`demaratus check-updates`). It is one HTTPS GET to
+`api.github.com/repos/domcho/demaratus/releases/latest`, with certificate
+verification, carrying only a User-Agent with the version. The answer is
+size-limited and treated as untrusted: the version must parse, the only page
+linked is one of the project's own release pages, and the release notes are
+escaped before a small Markdown subset (headings, lists, bold, code) is
+turned into HTML; links in them are shown as text. Nothing is downloaded or
+installed.
 
 ### Supply chain
 

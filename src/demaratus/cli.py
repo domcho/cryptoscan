@@ -28,6 +28,8 @@ from demaratus.report import TextReport, to_json
 from demaratus.scanner import ScanOptions, scan_targets
 from demaratus.store import USER_STATUSES, Status, Store, StoreError, default_db_path
 from demaratus.tracking_cli import cmd_assets, cmd_findings, cmd_history, cmd_show, cmd_update
+from demaratus.updates import REPO, UpdateError
+from demaratus.updates import check as check_release
 
 EXIT_OK, EXIT_ERROR, EXIT_FINDINGS = 0, 1, 2
 DEFAULT_MAX_TARGETS = 256
@@ -206,6 +208,13 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument("--owner", metavar="NAME", help="who is responsible ('' to clear)")
     update.add_argument("--due", metavar="YYYY-MM-DD", help="due date ('' to clear)")
     update.add_argument("--comment", default="", metavar="TEXT", help="note for the history")
+
+    commands.add_parser(
+        "check-updates",
+        help="ask GitHub whether a newer version has been released",
+        description="Ask GitHub for the latest release of Demaratus and compare it with this "
+        "one. Demaratus never checks by itself; nothing is downloaded or installed.",
+    )
     return parser
 
 
@@ -242,10 +251,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "findings": cmd_findings,
         "show": cmd_show,
         "update": cmd_update,
+        "check-updates": _check_updates,
     }
     try:
         return handlers[args.command](args)
-    except (TargetError, StoreError, PolicyError, OSError) as exc:
+    except (TargetError, StoreError, PolicyError, UpdateError, OSError) as exc:
         print(f"demaratus: error: {exc}", file=sys.stderr)
         return EXIT_ERROR
     except KeyboardInterrupt:
@@ -352,6 +362,20 @@ def _finish(
         threshold = Severity(args.fail_on).rank
         if any(r.max_severity.rank >= threshold for r in results):
             return EXIT_FINDINGS
+    return EXIT_OK
+
+
+def _check_updates(args: argparse.Namespace) -> int:
+    result = check_release()
+    latest = result.latest
+    if not result.newer:
+        print(f"Demaratus {result.current} is up to date (latest release: {latest.version}).")
+        return EXIT_OK
+    print(f"Demaratus {latest.version} is available; this is {result.current}.")
+    print(f"Release: {latest.url}")
+    print("If you installed it with uv or pipx, update with one of:")
+    print(f"  uv tool install --force git+https://github.com/{REPO}@{latest.tag}")
+    print(f"  pipx install --force git+https://github.com/{REPO}@{latest.tag}")
     return EXIT_OK
 
 

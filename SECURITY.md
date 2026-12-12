@@ -41,7 +41,10 @@ is a correctness bug with security impact: please report it, publicly is fine.
   tries a short list of ports (15 unless you change it) on each address with one plain TCP
   connection, up to 1024 addresses; it never chooses addresses itself.
 - **Untrusted text is sanitised** before it reaches a terminal or a report.
-- **No telemetry.** Demaratus makes no network connections other than to targets.
+- **No telemetry.** Demaratus makes no network connections other than to
+  targets, except when the user presses **Check for updates** (or runs
+  `demaratus check-updates`): one HTTPS request to the GitHub API for the
+  latest release, with nothing about the computer or its findings in it.
 - **Few dependencies.** `cryptography` and `PyYAML` only; YAML is loaded with
   the safe loader.
 

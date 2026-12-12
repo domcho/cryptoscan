@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from demaratus import policy
+from demaratus import policy, updates
 from demaratus.code import PROTOCOL as CODE
 from demaratus.code import path_of
 from demaratus.discover import DEFAULT_PORTS, parse_ports
@@ -120,6 +120,7 @@ class App:
             item.name: item.read_bytes() for item in fonts.iterdir() if item.name.endswith(".woff2")
         }
         self.pick = pick_folder  # shows the native folder dialog
+        self.check_updates = updates.check  # asks GitHub; only when the user presses the button
         self.pending: list[str] = []  # folders chosen for the next code scan
         self.removed = False  # the user deleted all data: leave nothing behind on the way out
         self._pending_lock = threading.Lock()
@@ -524,7 +525,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/scan":
                 return pages.scan_page(app.jobs.jobs(), app.csrf, db, list(app.pending))
             if path == "/help":
-                return pages.help_page(db, agent.prompt(app.agent_url), app.mode)
+                return pages.help_page(db, agent.prompt(app.agent_url), app.mode, app.csrf)
             if path == "/settings":
                 return pages.settings_page(
                     policy.current(),
@@ -731,6 +732,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/scan/remove":
             app.remove_pending(field("path"))
             raise Redirect("/scan")
+        if path == "/updates":
+            db = str(app.db_path)
+            kind = updates.install_kind()
+            try:
+                result = app.check_updates()
+            except updates.UpdateError as exc:
+                return pages.updates_page(None, app.csrf, db, kind=kind, error=str(exc))
+            return pages.updates_page(result, app.csrf, db, kind=kind)
         if path == "/quit":
             # Answer first, then stop: shutdown() must not run on the serving thread's request.
             threading.Timer(1.0, self.server.shutdown).start()

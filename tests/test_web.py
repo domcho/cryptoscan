@@ -13,9 +13,11 @@ from urllib.parse import urlencode, urlsplit
 
 import pytest
 
+from demaratus import __version__, updates
 from demaratus.code import scan_code
 from demaratus.store import Store
-from demaratus.web import make_server
+from demaratus.updates import Check, Release, UpdateError
+from demaratus.web import make_server, pages
 from demaratus.web.server import COOKIE, App
 
 from .conftest import TcpServer
@@ -1176,3 +1178,69 @@ def test_history_survives_a_restart_and_deletes_assets(
     finally:
         http_server.shutdown()
         http_server.server_close()
+
+
+# -- check for updates -------------------------------------------------------------
+
+
+def test_web_never_checks_by_itself(web: Client) -> None:
+    calls: list[int] = []
+
+    def counting() -> Check:
+        calls.append(1)
+        raise UpdateError("no")
+
+    web.app.check_updates = counting
+    for path in ("/", "/help", "/settings", "/updates"):
+        web.get(path)
+    assert not calls
+    assert 'action="/updates"' in web.get("/help")[2]
+    assert web.post("/updates", {}, csrf=False)[0] == 403
+    assert not calls
+
+
+@pytest.mark.parametrize(
+    ("kind", "says"),
+    [
+        ("mac-app", "install.sh | sh"),
+        ("windows-app", "Demaratus-Windows.zip"),
+        ("package", "uv tool install --force git+https://github.com/domcho/demaratus@v9.0.0"),
+    ],
+)
+def test_web_newer(web: Client, monkeypatch: pytest.MonkeyPatch, kind: str, says: str) -> None:
+    monkeypatch.setattr(updates, "install_kind", lambda: kind)
+    latest = Release("9.0.0", updates.RELEASES_PAGE, f"Fixed {XSS}", "2027-01-02")
+    web.app.check_updates = lambda: Check(__version__, latest)
+    status, _, page = web.post("/updates", {})
+    assert status == 200
+    assert "Demaratus 9.0.0 is available" in page and says in page
+    assert XSS not in page and "Fixed &lt;script&gt;" in page
+    assert 'target=_blank rel="noopener noreferrer"' in page
+
+
+def test_web_up_to_date_and_failure(web: Client) -> None:
+    same = Release(__version__, updates.RELEASES_PAGE, "", "")
+    web.app.check_updates = lambda: Check(__version__, same)
+    assert "Demaratus is up to date" in web.post("/updates", {})[2]
+
+    def offline() -> Check:
+        raise UpdateError(f"GitHub did not answer {XSS}")
+
+    web.app.check_updates = offline
+    status, _, page = web.post("/updates", {})
+    assert status == 200 and "GitHub did not answer &lt;script&gt;" in page
+    assert "Check again" in page
+
+
+def test_release_notes_as_html() -> None:
+    notes = (
+        "### Added\n\n- One **bold** item\n  that wraps, with `code`.\n- Two [link](https://x.example)."
+        "\n\nA paragraph\nover two lines.\n\n**Full Changelog**: https://github.com/a/b\n" + XSS
+    )
+    html = pages.notes_html(notes)
+    assert html.startswith(
+        "<h3>Added</h3><ul><li>One <b>bold</b> item that wraps, with "
+        "<code>code</code>.</li><li>Two link.</li></ul>"
+    )
+    assert "<p>A paragraph over two lines.</p>" in html
+    assert XSS not in html and "https://x.example" not in html

@@ -71,16 +71,32 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: files
           merge-multiple: true
       - name: Checksums
         run: cd files && sha256sum *.zip > SHA256SUMS.txt
+      # The release notes are the version's section of CHANGELOG.md; Check for
+      # updates in the app shows them.
+      - name: Release notes
+        run: |
+          awk -v head="## [${TAG#v}]" '
+            index($0, head) == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "CHANGELOG.md has no section for ${TAG#v}" >&2
+            exit 1
+          fi
+        env:
+          TAG: ${{ github.ref_name }}
       - name: Publish the release
         run: >
           gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY"
-          --title "Demaratus ${TAG#v}" --generate-notes --verify-tag
+          --title "Demaratus ${TAG#v}" --notes-file notes.md --generate-notes --verify-tag
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}

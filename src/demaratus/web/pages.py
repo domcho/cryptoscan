@@ -8,6 +8,7 @@ and comments all come from scanned systems, repositories or the user.
 from __future__ import annotations
 
 import html
+import re
 from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import Any
@@ -17,6 +18,7 @@ from demaratus import __version__, policy
 from demaratus.discover import DEFAULT_PORTS
 from demaratus.policy import Policy
 from demaratus.store import USER_STATUSES
+from demaratus.updates import INSTALL_LINE, REPO, Check
 from demaratus.web.jobs import Job
 
 ACTIVE = ("open", "in_progress")
@@ -214,7 +216,7 @@ def layout(
         "<span>Stop Demaratus</span></a></div></aside>"
         '<div class=page><main><p id=gone class="notice bad" hidden>Demaratus has stopped. '
         f"Start it again to continue.</p>{body}</main>"
-        f"<footer><span>Demaratus {e(__version__)}</span>"
+        f'<footer><a href="/help#updates">Demaratus {e(__version__)}</a>'
         f"<span>Data: {e(db)}</span></footer></div></body></html>"
     )
 
@@ -1444,7 +1446,7 @@ _RUNNING = {
 }
 
 
-def help_page(db: str, prompt: str = "", mode: str = "terminal") -> str:
+def help_page(db: str, prompt: str = "", mode: str = "terminal", csrf: str = "") -> str:
     back, stops = _RUNNING[mode]
     verdict_rows = [[badge(text, tone), e(meaning)] for text, tone, meaning in _VERDICTS.values()]
     body = (
@@ -1502,7 +1504,8 @@ def help_page(db: str, prompt: str = "", mode: str = "terminal") -> str:
         f"<li>{stops}</li>"
         "<li><b>Stop Demaratus</b> in the sidebar stops it, after asking. Do that before "
         "replacing Demaratus with a newer version.</li></ul>"
-        "<h2>Limits</h2><ul>"
+        + _update_section(csrf)
+        + "<h2>Limits</h2><ul>"
         "<li>Network scans perform handshakes only. They never log in.</li>"
         "<li>Code scanning matches patterns line by line. It shows where cryptography is "
         "named, not every way it is reached, and it can flag lines that are not a security "
@@ -1510,6 +1513,152 @@ def help_page(db: str, prompt: str = "", mode: str = "terminal") -> str:
         "<li>Only scan systems you own or are authorised to test.</li></ul>"
     )
     return layout("Help", body, active="help", db=db)
+
+
+_CHECK_NOTE = (
+    "Demaratus never checks for updates by itself. When you press the button, it asks "
+    "GitHub, where Demaratus is published, for its latest release. Nothing about this "
+    "computer or your findings is sent; like any website, GitHub sees the computer's "
+    "internet address."
+)
+
+
+def _update_section(csrf: str) -> str:
+    return (
+        f"<h2 id=updates>Updates</h2><p>This is Demaratus {e(__version__)}. {_CHECK_NOTE}</p>"
+        f'<form method=post action="/updates" class=actions>{_csrf(csrf)}'
+        "<button>Check for updates</button></form>"
+    )
+
+
+def _link_out(url: str, text: str) -> str:
+    return f'<a href="{e(url)}" target=_blank rel="noopener noreferrer">{e(text)}</a>'
+
+
+def _how_to_update(kind: str, tag: str, url: str) -> str:
+    """Steps to replace this copy with the release ``tag``, for the way it was installed."""
+    stop = (
+        "<li>Stop Demaratus: quit it in the Dock.</li>"
+        if kind == "mac-app"
+        else "<li>Stop Demaratus: press <b>Stop Demaratus</b> at the foot of the sidebar.</li>"
+    )
+    if kind == "mac-app":
+        return (
+            "<h2>How to update</h2><ol>" + stop + "<li>Open Terminal (press Command-Space, type "
+            "<code>Terminal</code>, press Return), paste this line and press Return. It replaces "
+            "Demaratus in Applications and opens the new version.</li></ol>"
+            f"<pre>{e(INSTALL_LINE)}</pre>"
+            "<p>Or by hand: delete the Demaratus app, then download <b>Demaratus-Mac.zip</b> "
+            f"from {_link_out(url, 'the release page')} and install it as the first time.</p>"
+            "<p>Your findings and settings are kept.</p>"
+        )
+    if kind == "windows-app":
+        return (
+            "<h2>How to update</h2><ol>" + stop + "<li>Delete the old <code>Demaratus</code> "
+            "folder.</li><li>Download <b>Demaratus-Windows.zip</b> from "
+            f"{_link_out(url, 'the release page')}, extract it and start <b>Demaratus</b> as "
+            "the first time.</li></ol><p>Your findings and settings are kept.</p>"
+        )
+    source = f"git+https://github.com/{REPO}@{tag}"
+    return (
+        "<h2>How to update</h2><ol>" + stop + "<li>In a terminal, run the line for the tool "
+        "you installed Demaratus with, then start it again.</li></ol>"
+        f"<pre>uv tool install --force {e(source)}\npipx install --force {e(source)}</pre>"
+        "<p>Your findings and settings are kept.</p>"
+    )
+
+
+_INLINE = (
+    (re.compile(r"\*\*(.+?)\*\*"), r"<b>\1</b>"),
+    (re.compile(r"`([^`]+)`"), r"<code>\1</code>"),
+    (re.compile(r"\[([^\]]+)\]\([^)]*\)"), r"\1"),  # a link keeps its text only
+)
+
+
+def _inline(text: str) -> str:
+    text = e(text)
+    for pattern, replacement in _INLINE:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def notes_html(notes: str) -> str:
+    """Release notes (the changelog's Markdown) as HTML: headings, lists, paragraphs.
+
+    Only that much Markdown is understood; the text is escaped first, so the notes
+    can add no markup of their own.
+    """
+    blocks: list[tuple[str, list[str]]] = []  # (kind, lines): "h", "li" or "p"
+    blank = True
+    for line in notes.splitlines():
+        text = line.strip()
+        if not text:
+            blank = True
+            continue
+        if text.startswith("#"):
+            blocks.append(("h", [text.lstrip("#").strip()]))
+        elif text.startswith(("- ", "* ")):
+            blocks.append(("li", [text[2:]]))
+        elif not blank and blocks[-1][0] in ("li", "p"):
+            blocks[-1][1].append(text)  # a wrapped line goes on with its item or paragraph
+        else:
+            blocks.append(("p", [text]))
+        blank = False
+    parts: list[str] = []
+    in_list = False
+    for kind, lines in blocks:
+        if kind == "li" and not in_list:
+            parts.append("<ul>")
+        elif kind != "li" and in_list:
+            parts.append("</ul>")
+        in_list = kind == "li"
+        text = _inline(" ".join(lines))
+        parts.append({"h": "<h3>{}</h3>", "li": "<li>{}</li>", "p": "<p>{}</p>"}[kind].format(text))
+    if in_list:
+        parts.append("</ul>")
+    return "".join(parts)
+
+
+def updates_page(
+    result: Check | None, csrf: str, db: str, *, kind: str = "package", error: str = ""
+) -> str:
+    """The answer to Check for updates: newer release, up to date, or why there is no answer."""
+    again = (
+        f'<form method=post action="/updates" class=actions>{_csrf(csrf)}'
+        '<button class=quiet>Check again</button> <a class="button quiet" href="/help#updates">'
+        "Back to Help</a></form>"
+    )
+    if result is None:
+        body = (
+            f'<h1>Check for updates</h1><p class="notice bad">{e(error)}</p>'
+            f"<p>This is Demaratus {e(__version__)}.</p>{again}"
+        )
+        return layout("Updates", body, active="help", db=db)
+    latest = result.latest
+    if not result.newer:
+        body = (
+            "<h1>Demaratus is up to date</h1>"
+            f'<p class="notice">This is Demaratus {e(result.current)}. The latest release is '
+            f"{e(latest.version)}"
+            + (f", published {e(latest.published)}" if latest.published else "")
+            + f".</p>{again}"
+        )
+        return layout("Updates", body, active="help", db=db)
+    published = f" (published {e(latest.published)})" if latest.published else ""
+    notes = (
+        f"<h2>What is new</h2><div class=notes>{notes_html(latest.notes)}</div>"
+        if latest.notes
+        else ""
+    )
+    body = (
+        f"<h1>Demaratus {e(latest.version)} is available</h1>"
+        f'<p class="notice">This is Demaratus {e(result.current)}. Version '
+        f"{e(latest.version)}{published} is on {_link_out(latest.url, 'its release page')}.</p>"
+        + notes
+        + _how_to_update(kind, latest.tag, latest.url)
+        + '<p><a class="button quiet" href="/help#updates">Back to Help</a></p>'
+    )
+    return layout("Updates", body, active="help", db=db)
 
 
 def browse_page(

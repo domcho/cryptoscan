@@ -120,6 +120,13 @@ Compare with `certutil -hashfile Demaratus-Windows.zip SHA256` on Windows or
 
 ### Update it
 
+To find out whether there is a newer version, open **Help** and press
+**Check for updates**, or run `demaratus check-updates`. Demaratus never
+checks by itself: only that button and that command ask GitHub for the
+latest release. Nothing about the computer or your findings is sent; GitHub
+sees the computer's internet address, as with any website. When a newer
+version exists, the page shows what is new and how to update.
+
 1. Stop the one that is running: press **Stop Demaratus** at the foot of the
    sidebar, or on a Mac quit it in the Dock. A copy that is still running
    keeps the old program in use, and on a Mac the new one then fails to open
@@ -199,6 +206,8 @@ demaratus scan -f targets.txt --format json -o report.json
 demaratus scan example.com --issues-only --fail-on high   # exit status 2 on findings
 
 demaratus code ~/projects/shop-api ~/projects/shop-web    # source, configuration, keys
+
+demaratus check-updates                           # is a newer version released?
 ```
 
 A network target is `[scheme://]host[:port]`. Schemes: `ssh`, `tls`, `https`,

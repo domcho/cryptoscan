@@ -1207,7 +1207,7 @@ def test_web_never_checks_by_itself(web: Client) -> None:
     ("kind", "says"),
     [
         ("mac-app", "install.sh | sh"),
-        ("windows-app", "Demaratus-Windows.zip"),
+        ("windows-app", "install.ps1 | iex"),
         ("package", "uv tool install --force git+https://github.com/domcho/demaratus@v9.0.0"),
     ],
 )

@@ -4,6 +4,21 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- A one-line install for Windows (`install.ps1`), run in PowerShell: it
+  downloads the latest release, checks its checksum, puts Demaratus in
+  `%LOCALAPPDATA%\Programs\Demaratus`, adds it to the Start menu and opens
+  it, with no "Windows protected your PC" warning to confirm. Running it again
+  updates Demaratus, and the update instructions in the app show it.
+
+### Changed
+
+- The README recommends the one-line install on both systems, and warns
+  against making a habit of clicking **Run anyway**.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added

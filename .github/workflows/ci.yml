@@ -46,6 +46,21 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest
 
+  install-script:
+    # install.ps1 cannot run here (it installs the published release), but it
+    # must at least parse in Windows PowerShell 5.1, the one every Windows has.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Parse install.ps1
+        shell: powershell
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
+
   lab:
     # Ground-truth tests against servers with known configurations.
     runs-on: ubuntu-latest

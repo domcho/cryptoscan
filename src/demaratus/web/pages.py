@@ -18,7 +18,7 @@ from demaratus import __version__, policy
 from demaratus.discover import DEFAULT_PORTS
 from demaratus.policy import Policy
 from demaratus.store import USER_STATUSES
-from demaratus.updates import INSTALL_LINE, REPO, Check
+from demaratus.updates import INSTALL_LINE, INSTALL_LINE_WINDOWS, REPO, Check
 from demaratus.web.jobs import Job
 
 ACTIVE = ("open", "in_progress")
@@ -1715,10 +1715,14 @@ def _how_to_update(kind: str, tag: str, url: str) -> str:
         )
     if kind == "windows-app":
         return (
-            "<h2>How to update</h2><ol>" + stop + "<li>Delete the old <code>Demaratus</code> "
-            "folder.</li><li>Download <b>Demaratus-Windows.zip</b> from "
-            f"{_link_out(url, 'the release page')}, extract it and start <b>Demaratus</b> as "
-            "the first time.</li></ol><p>Your findings and settings are kept.</p>"
+            "<h2>How to update</h2><ol>" + stop + "<li>Open PowerShell (press the Windows key, "
+            "type <code>PowerShell</code>, press Enter), paste this line and press Enter. It "
+            "replaces Demaratus in your user folder and opens the new version.</li></ol>"
+            f"<pre>{e(INSTALL_LINE_WINDOWS)}</pre>"
+            "<p>If this copy is in another folder (you extracted the zip yourself), delete that "
+            "folder afterwards. Or by hand: delete the old <code>Demaratus</code> folder, then "
+            f"download <b>Demaratus-Windows.zip</b> from {_link_out(url, 'the release page')} "
+            "and install it as the first time.</p><p>Your findings and settings are kept.</p>"
         )
     source = f"git+https://github.com/{REPO}@{tag}"
     return (

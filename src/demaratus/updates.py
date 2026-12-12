@@ -26,6 +26,7 @@ REPO = "domcho/demaratus"
 LATEST_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases/latest"
 INSTALL_LINE = f"curl -fsSL https://raw.githubusercontent.com/{REPO}/main/install.sh | sh"
+INSTALL_LINE_WINDOWS = f"irm https://raw.githubusercontent.com/{REPO}/main/install.ps1 | iex"
 TIMEOUT = 10.0
 MAX_ANSWER = 1024 * 1024  # bytes read from the API
 MAX_NOTES = 8000  # characters of release notes shown

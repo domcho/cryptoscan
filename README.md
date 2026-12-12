@@ -46,18 +46,46 @@ Download, unzip, double-click. Nothing is installed, and there is nothing else
 to download: no Python, no account, no internet connection once you have it.
 
 Demaratus is free and made by volunteers, so the downloads are not signed
-with a paid certificate. Windows and macOS therefore ask you to confirm the
-first time you start a download. The steps below include that, and on a Mac
-the one-line install avoids it.
+with a paid certificate. Windows and macOS therefore warn about a download
+started from the browser. The one-line install for each system avoids that
+warning and checks the download for you; it is the way we recommend.
 
 ### Windows
+
+**The short way.** Open PowerShell (press the Windows key, type
+`PowerShell`, press Enter), paste this line and press Enter:
+
+```powershell
+irm https://raw.githubusercontent.com/domcho/demaratus/main/install.ps1 | iex
+```
+
+It downloads the latest release, checks it against the published checksum,
+puts Demaratus in `%LOCALAPPDATA%\Programs\Demaratus`, adds it to the Start
+menu and opens it. It needs no administrator rights, and Windows shows no
+warning, because the warning applies only to files downloaded with a browser.
+Running the line again updates Demaratus. [install.ps1](install.ps1) is short
+enough to read first.
+
+**By hand.**
 
 1. Download **Demaratus-Windows.zip** from the
    [latest release](../../releases/latest).
 2. Right-click the zip, choose **Extract All**, and open the `Demaratus`
    folder inside the one it makes. Keep the folder anywhere you like.
-3. Double-click **Demaratus**. The first time, Windows shows "Windows
-   protected your PC": click **More info**, then **Run anyway**.
+3. Double-click **Demaratus**. Windows shows "Windows protected your PC":
+   click **More info**, then **Run anyway**. Windows asks again for each new
+   version you download this way.
+
+> **Do not make a habit of clicking Run anyway.** That screen is Windows
+> telling you it cannot vouch for the program, and it is one of the few
+> things that stands between you and malware passed off as something useful.
+> The steps above include it only for convenience. Before you click it, for
+> Demaratus or for any other program, take the time to be sure the file is
+> safe: that you downloaded it yourself from the publisher's own page (for
+> Demaratus, the [releases page](../../releases/latest) of this project and
+> nowhere else), and that it matches the checksum the publisher lists (see
+> [Check a download](#check-a-download)). If you cannot check, do not run it:
+> use the short way above, which makes those checks for you.
 
 Demaratus opens in your browser.
 
@@ -101,7 +129,8 @@ Quit during a scan does not stop it at once: it opens a page that asks first.
 ### If the download is blocked, or you prefer a terminal
 
 Some computers refuse unsigned apps outright (for example Windows 11 with
-Smart App Control on). Installing from a terminal avoids those checks, and is
+Smart App Control on), and the PowerShell line does not change that.
+Installing with uv or pipx avoids those checks, and is
 also the way to get the command line and to run Demaratus on Linux. With
 [uv](https://docs.astral.sh/uv/), which fetches Python itself:
 
@@ -132,7 +161,7 @@ version exists, the page shows what is new and how to update.
    keeps the old program in use, and on a Mac the new one then fails to open
    (error -47).
 2. Delete the old `Demaratus` folder (Windows) or app (Mac), and download the
-   new one as above. On a Mac, running the install line again does both. Your
+   new one as above. Running the one-line install again does both. Your
    findings and settings are kept.
 
 ### Remove it
@@ -140,9 +169,12 @@ version exists, the page shows what is new and how to update.
 1. In Demaratus, open **Settings** and press **Delete all Demaratus data**
    at the foot of the page. That deletes your findings and settings and stops
    Demaratus.
-2. Delete the `Demaratus` folder (Windows) or the Demaratus app (Mac). If
-   you installed from a terminal: `uv tool uninstall demaratus` or
-   `pipx uninstall demaratus`.
+2. Delete the `Demaratus` folder (Windows) or the Demaratus app (Mac).
+   Installed with the PowerShell line, the folder is
+   `%LOCALAPPDATA%\Programs\Demaratus`; also delete the Start menu
+   shortcut `Demaratus` in `%APPDATA%\Microsoft\Windows\Start Menu\Programs`.
+   If you installed from a terminal with uv or pipx:
+   `uv tool uninstall demaratus` or `pipx uninstall demaratus`.
 
 Nothing else is left on the computer. If you already deleted the program, the
 data is the folder `%LOCALAPPDATA%\demaratus` on Windows,

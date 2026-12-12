@@ -206,18 +206,51 @@ def layout(
     # On every page: it tells Demaratus the page is open (see ``static/job.js``).
     meta += '<script src="/static/job.js" defer></script>'
     return (
-        "<!doctype html><html lang=en><head><meta charset=utf-8>"
+        f"<!doctype html><html lang=en {_THEME_ATTR}><head><meta charset=utf-8>"
         '<meta name=viewport content="width=device-width, initial-scale=1">'
         f"{meta}<title>{e(title)} - Demaratus</title>"
         '<link rel=stylesheet href="/static/app.css"></head><body>'
         f'<aside class=side><a class=brand href="/">{_MARK}Demaratus</a><nav>{nav}</nav>'
-        "<div class=side-foot><span class=local>Runs on this computer only</span>"
+        f"<div class=side-foot>{_THEME_SWITCH}<span class=local>Runs on this computer only</span>"
         f'<a class=stop href="/quit" aria-label="Stop Demaratus">{icon("stop")}'
         "<span>Stop Demaratus</span></a></div></aside>"
         '<div class=page><main><p id=gone class="notice bad" hidden>Demaratus has stopped. '
         f"Start it again to continue.</p>{body}</main>"
         f'<footer><a href="/help#updates">Demaratus {e(__version__)}</a>'
         f"<span>Data: {e(db)}</span></footer></div></body></html>"
+    )
+
+
+# The theme: "light", "dark" or "system" (follow the computer). The choice is a cookie
+# that ``static/job.js`` sets; the server writes it into each page as it is sent
+# (``themed``), so a page is drawn in the right theme from the start.
+THEMES = ("light", "dark", "system")
+_THEME_ATTR = "data-theme=system"
+# Shown by job.js: without the script it could not do anything.
+_THEME_SWITCH = (
+    '<div class=theme id=theme role=group aria-label="Theme" hidden>'
+    + "".join(
+        f"<button type=button value={name} aria-pressed=false>{name.capitalize()}</button>"
+        for name in THEMES
+    )
+    + "</div>"
+)
+
+
+def themed(page: str, theme: str) -> str:
+    """The page drawn in ``theme``; anything but a known theme means "system"."""
+    theme = theme if theme in THEMES else "system"
+    page = page.replace(_THEME_ATTR, f"data-theme={theme}", 1)
+    return page.replace(f"value={theme} aria-pressed=false", f"value={theme} aria-pressed=true", 1)
+
+
+def top(title: str, meta: str = "", action: str = "") -> str:
+    """A page's header line: its title, a short fact (HTML) and its main action (HTML)."""
+    return (
+        f"<header class=top><h1>{e(title)}</h1>"
+        + (f"<span class=muted>{meta}</span>" if meta else "")
+        + action
+        + "</header>"
     )
 
 
@@ -231,171 +264,291 @@ def _csrf(token: str) -> str:
 
 # -- dashboard ----------------------------------------------------------------------
 
+# How exposed an asset is, by the worst rating among the options it accepts or the
+# code uses: (key, tone, word), worst first. "missed": never scanned successfully.
+_TODAY = (
+    ("broken", "bad", "Broken"),
+    ("weak", "warn", "Weak"),
+    ("unknown", "muted", "Unknown"),
+    ("ok", "good", "OK"),
+    ("missed", "muted", "Not scanned"),
+)
+_QUANTUM = (
+    ("vulnerable", "bad", "Vulnerable"),
+    ("reduced", "warn", "Reduced margin"),
+    ("unknown", "muted", "Unknown"),
+    ("safe", "good", "Safe"),
+    ("missed", "muted", "Not scanned"),
+)
+_TODAY_RANK = {"broken": 3, "weak": 2, "unknown": 1}
+_QUANTUM_RANK = {"vulnerable": 3, "reduced": 2, "unknown": 1}
+DASHBOARD_ASSETS = 10  # the worst assets listed on the dashboard
+DASHBOARD_FINDINGS = 5  # findings in "Fix next"
+
+
+def exposure(
+    assets: Sequence[dict[str, Any]], findings: Iterable[dict[str, Any]]
+) -> dict[int, tuple[str, str]]:
+    """Each asset's worst rating against today's attacks and against quantum attacks.
+
+    ``findings``: those that stand for real exposure (open, in progress, accepted risk).
+    """
+    today: dict[int, int] = {}
+    quantum: dict[int, int] = {}
+    for f in findings:
+        aid = int(f["asset_id"])
+        for item in (f.get("details") or {}).get("items") or [f]:
+            today[aid] = max(today.get(aid, 0), _TODAY_RANK.get(item["classical"], 0))
+            quantum[aid] = max(quantum.get(aid, 0), _QUANTUM_RANK.get(item["pq"], 0))
+    result = {}
+    for a in assets:
+        aid = int(a["id"])
+        if aid not in today and not a.get("reachable"):
+            result[aid] = ("missed", "missed")
+            continue
+        result[aid] = (
+            ("ok", "unknown", "weak", "broken")[today.get(aid, 0)],
+            ("safe", "unknown", "reduced", "vulnerable")[quantum.get(aid, 0)],
+        )
+    return result
+
+
+def _bar(parts: Sequence[tuple[str, str, int, str]], label: str) -> str:
+    """A bar cut in proportion to counts, with a key. ``parts``: (tone, word, count, link).
+
+    The widths are HTML attributes: the Content-Security-Policy forbids inline styles.
+    Every part keeps room for its number, so a small count stays readable.
+    """
+    shown = [p for p in parts if p[2]]
+    total = sum(p[2] for p in shown) or 1
+    floor = 8.0
+    raw = [max(p[2] / total * 100, floor) for p in shown]
+    scale = 100 / sum(raw) if raw else 1
+    cells = "".join(
+        f'<td class="{e(tone)}" width="{width * scale:.1f}%">'
+        + (
+            f'<a href="{e(link)}" title="{int(count)} {e(word)}">' if link else
+            f'<span title="{int(count)} {e(word)}">'
+        )
+        + f"{sign(tone)}{int(count)}"
+        + ("</a>" if link else "</span>")
+        + "</td>"
+        for (tone, word, count, link), width in zip(shown, raw, strict=True)
+    )  # fmt: skip
+    key = "".join(f"<span>{sign(tone)}{e(word)}</span>" for tone, word, _, _ in shown)
+    said = ", ".join(f"{int(count)} {word.lower()}" for _, word, count, _ in shown)
+    return (
+        f'<div class=bar role=img aria-label="{e(label)}: {e(said)}">'
+        f"<table role=presentation><tr>{cells}</tr></table></div>"
+        f"<p class=key aria-hidden=true>{key}</p>"
+    )
+
+
+def _readout(title: str, number: int, text: str, bar: str) -> str:
+    return (
+        f"<div class=readout><h2>{e(title)}</h2>"
+        f"<p class=read><b>{int(number)}</b><span>{text}</span></p>{bar}</div>"
+    )
+
 
 def dashboard(
     summary: dict[str, Any],
     assets: list[dict[str, Any]],
-    top: list[dict[str, Any]],
+    top_findings: list[dict[str, Any]],
+    rated: dict[int, tuple[str, str]],
     db: str,
-    select_all: bool = False,
 ) -> str:
+    """How exposed the assets are, and what to fix next."""
     if not assets:
-        body = (
-            "<h1>Dashboard</h1><div class=empty><p>Nothing has been scanned yet.</p>"
+        body = top("Dashboard") + (
+            "<div class=empty><p>Nothing has been scanned yet.</p>"
             '<p><a class=button href="/scan">Start a scan</a></p></div>'
         )
         return layout("Dashboard", body, active="home", db=db)
 
+    total = len(assets)
+    today = [rated[int(a["id"])][0] for a in assets]
+    quantum = [rated[int(a["id"])][1] for a in assets]
+    weak = sum(1 for x in today if x in ("broken", "weak"))
+    vulnerable = sum(1 for x in quantum if x == "vulnerable")
+    of = f"of {_plural(total, 'asset')}"
     severity = summary["active_by_severity"]
-    head, meaning = _headline(summary, assets)
+    active = sum(severity.values())
+    low = severity.get("low", 0) + severity.get("info", 0)
+    readouts = (
+        _readout(
+            "Today's attacks",
+            weak,
+            f"{of} {'uses' if total == 1 else 'use'} weak or broken cryptography",
+            _bar(
+                [(t, w, today.count(k), "") for k, t, w in _TODAY],
+                "Assets by their worst rating against today's attacks",
+            ),
+        )
+        + _readout(
+            "Quantum attacks",
+            vulnerable,
+            f"{of} {'uses' if total == 1 else 'use'} cryptography a quantum computer can break",
+            _bar(
+                [(t, w, quantum.count(k), "") for k, t, w in _QUANTUM],
+                "Assets by their worst rating against quantum attacks",
+            ),
+        )
+        + _readout(
+            "Findings that need work",
+            active,
+            ", ".join(
+                f"{int(n)} {word}"
+                for n, word in (
+                    (severity.get("high", 0), "high"),
+                    (severity.get("medium", 0), "medium"),
+                    (low, "low"),
+                )
+                if n
+            )
+            or "nothing open",
+            _bar(
+                [
+                    ("bad", "High", severity.get("high", 0), "/findings?severity=high"),
+                    ("warn", "Medium", severity.get("medium", 0), "/findings?severity=medium"),
+                    ("low", "Low and info", low, "/findings"),
+                ],
+                "Findings that need work, by severity",
+            )
+            if active
+            else "",
+        )
+    )
 
-    def count(number: int, text: str, tone: str, href: str) -> str:
+    if top_findings:
+        rows = "".join(
+            f"<li><span class=n>{n}</span>{severity_badge(f['severity'])}"
+            f'<a class=what href="/findings/{int(f["id"])}"><b>{e(f["name"])}</b>'
+            f"<span>{e(f['context'])}</span></a>"
+            f'<a class=where href="/assets/{int(f["asset_id"])}">'
+            f"{_asset_lines(f['target'], f.get('label', ''))}</a>"
+            f"<span class=state>{status_badge(f['status'])}"
+            + (f" <span class=muted>{e(f['owner'])}</span>" if f["owner"] else "")
+            + "</span></li>"
+            for n, f in enumerate(top_findings[:DASHBOARD_FINDINGS], 1)
+        )
+        queue = f"<ol class=queue>{rows}</ol>"
+    else:
+        queue = '<p class="notice good">No open findings.</p>'
+
+    def worst(a: dict[str, Any]) -> tuple[int, int, int, str]:
+        t, q = rated[int(a["id"])]
         return (
-            f'<a href="{e(href)}"{"" if number else " class=zero"}><b>{int(number)}</b>'
-            f"{badge(text, tone)}</a>"
+            -_TODAY_RANK.get(t, 0),
+            -_QUANTUM_RANK.get(q, 0),
+            -int(a["active"]),
+            (a["label"] or a["target"]).lower(),
         )
 
-    tally = (
-        "<div class=tally><h2>Findings that need work</h2>"
-        + count(severity.get("high", 0), "High", "bad", "/findings?severity=high")
-        + count(severity.get("medium", 0), "Medium", "warn", "/findings?severity=medium")
-        + count(
-            severity.get("low", 0) + severity.get("info", 0), "Low and info", "low", "/findings"
-        )
-        + "</div>"
-    )
-    top_table = (
-        findings_table(top, link_asset=True)
-        if top
-        else '<p class="notice good">No open findings.</p>'
-    )
+    listed = sorted(assets, key=worst)[:DASHBOARD_ASSETS]
+    last = max((a["last_scanned"] or "" for a in assets), default="")
+    more = f"All {total} assets" if total > len(listed) else "Manage assets"
     body = (
-        f"<div class=overview><div><h1 class=headline>{e(head)}</h1>"
-        f"<p class=lede>{e(meaning)}</p>{_asset_strip(assets)}</div>{tally}</div>"
-        f"<h2>Most urgent</h2>{top_table}"
-        '<p><a href="/findings">All findings</a></p>'
-        f"<h2>Assets</h2>{assets_table(assets, 'home', select_all)}"
+        top(
+            "Dashboard",
+            f"{_plural(total, 'asset')}, last scan {when(last)}",
+            '<a class=button href="/scan">New scan</a>',
+        )
+        + f"<section class=exposure>{readouts}</section>"
+        + "<section class=block><div class=bhead><h2>Fix next</h2>"
+        + (f'<a href="/findings">All {_plural(active, "finding")}</a>' if active else "")
+        + f"</div>{queue}</section>"
+        + f'<section class=block><div class=bhead><h2>Assets</h2><a href="/assets">{more}</a>'
+        + f"</div>{exposure_table(listed, rated)}</section>"
     )
     return layout("Dashboard", body, active="home", db=db)
+
+
+def _asset_lines(target: str, label: str = "") -> str:
+    """An asset's name above its target, for lists with room for two lines."""
+    shown = target.removeprefix("code:")
+    if not label and target.startswith("code:"):
+        label = shown.rstrip("/").rsplit("/", 1)[-1]
+    return f"<span>{e(label or shown)}</span>" + (f"<code>{e(shown)}</code>" if label else "")
+
+
+def _rating(key: str, scale: Sequence[tuple[str, str, str]]) -> str:
+    tone, word = next((t, w) for k, t, w in scale if k == key)
+    return badge(word, tone, "rate")
+
+
+def exposure_table(
+    assets: Sequence[dict[str, Any]],
+    rated: dict[int, tuple[str, str]],
+    *,
+    select: bool = False,
+    checked: bool = False,
+) -> str:
+    """Assets with how exposed each is. ``select``: a box per row, and a Delete link."""
+    rows = []
+    for a in assets:
+        aid = int(a["id"])
+        t, q = rated[aid]
+        row = [
+            f'<a class=two href="/assets/{aid}">{_asset_lines(a["target"], a["label"])}</a>',
+            _rating(t, _TODAY),
+            _rating(q, _QUANTUM),
+            f"{int(a['active'])}"
+            + (f' <span class="badge bad">{int(a["high"])} high</span>' if a["high"] else ""),
+            verdict_badge(a),
+            f"<span class=nw>{when(a['last_scanned'])}</span>",
+        ]
+        if select:
+            box = f'<input type=checkbox name=id value="{aid}" aria-label="Select"'
+            row.insert(0, box + (" checked>" if checked else ">"))
+            row.append(f'<a class="nw danger-link" href="/assets/delete?id={aid}">Delete</a>')
+        rows.append(row)
+    headers = [
+        "Asset",
+        "Today's attacks",
+        "Quantum attacks",
+        "Open findings",
+        "Quantum readiness",
+        "Last scanned",
+    ]
+    if select:
+        headers = ["", *headers, ""]
+    return table(headers, rows, "assets")
 
 
 def _plural(number: int, one: str, many: str = "") -> str:
     return f"{int(number)} {one if number == 1 else many or one + 's'}"
 
 
-def _headline(summary: dict[str, Any], assets: list[dict[str, Any]]) -> tuple[str, str]:
-    """Where things stand, in one sentence, and what that means."""
-    total = len(assets)
-    weak = sum(1 for a in assets if a["active"])
-    missed = sum(1 for a in assets if not a.get("reachable"))
-
-    def share(number: int) -> str:
-        if total == 1:
-            return "the one asset scanned"
-        return f"all {total} assets" if number == total else f"{number} of {total} assets"
-
-    if weak:
-        active = sum(summary["active_by_severity"].values())
-        verb = "needs" if active == 1 else "need"
-        return (
-            f"Weak cryptography on {share(weak)}.",
-            f"{_plural(active, 'finding')} {verb} work. Weak means broken or advised against "
-            "today, or breakable later by a quantum computer.",
-        )
-    if missed:
-        verb = "was" if missed == 1 else "were"
-        return (
-            f"{_plural(missed, 'asset')} {verb} not scanned.",
-            "Open it to see why, then scan it again.",
-        )
-    return (
-        f"No weak cryptography on {share(total)}.",
-        "Scan again after changes to keep it that way.",
-    )
-
-
-_STATES = (
-    ("high", "bad", "with high findings"),
-    ("other", "warn", "with other findings"),
-    ("missed", "muted", "not scanned"),
-    ("clear", "good", "with nothing open"),
-)
-
-
-def _asset_strip(assets: list[dict[str, Any]]) -> str:
-    """One sign per asset, worst first, with what the shapes mean."""
-    groups: dict[str, list[str]] = {key: [] for key, _, _ in _STATES}
-    for a in assets:
-        if a["high"]:
-            key = "high"
-        elif a["active"]:
-            key = "other"
-        else:
-            key = "clear" if a.get("reachable") else "missed"
-        tone, text = next((tone, text) for k, tone, text in _STATES if k == key)
-        shown = a["label"] or a["target"].removeprefix("code:")
-        name = e(f"{shown}: {text.removeprefix('with ')}")
-        groups[key].append(
-            f'<li><a href="/assets/{int(a["id"])}" title="{name}" aria-label="{name}">'
-            f"{sign(tone)}</a></li>"
-        )
-    cells = [cell for key, _, _ in _STATES for cell in groups[key]]
-    legend = "".join(
-        f"<li>{sign(tone)}<b>{len(groups[key])}</b> {e(text)}</li>"
-        for key, tone, text in _STATES
-        if groups[key]
-    )
-    dense = " dense" if len(cells) > 48 else ""
-    return f'<ul class="strip{dense}">{"".join(cells)}</ul><ul class=legend>{legend}</ul>'
-
-
 # -- assets -------------------------------------------------------------------------
 
 
-def assets_table(assets: list[dict[str, Any]], back: str = "", select_all: bool = False) -> str:
-    """The assets, each with a way to delete it. ``back``: the page to return to ("home")."""
-    here = "/" if back == "home" else "/assets"
-    checked = " checked" if select_all else ""
-    rows = []
-    for a in assets:
-        aid = int(a["id"])
-        rows.append(
-            [
-                f'<input type=checkbox name=id value="{aid}" aria-label="Select"{checked}>',
-                f'<a href="/assets/{int(a["id"])}">{asset_title(a["target"], a["label"])}</a>',
-                "Code" if a["kind"] == "code" else "Endpoint",
-                verdict_badge(a),
-                f"{int(a['active'])}"
-                + (f' <span class="badge bad">{int(a["high"])} high</span>' if a["high"] else ""),
-                when(a["last_scanned"]),
-                f'<a class="nw danger-link" href="/assets/delete?id={aid}&amp;back={e(back)}">'
-                "Delete</a>",
-            ]
+def assets_page(
+    assets: list[dict[str, Any]],
+    rated: dict[int, tuple[str, str]],
+    db: str,
+    select_all: bool = False,
+) -> str:
+    """Every asset, how exposed it is, and a way to delete several at once."""
+    if not assets:
+        content = (
+            '<div class=empty><p>No assets yet.</p><p><a class=button href="/scan">Start a scan'
+            "</a></p></div>"
         )
+        return layout("Assets", top("Assets") + content, active="assets", db=db)
     toggle = (
-        f'<a href="{here}">Select none</a>'
+        '<a href="/assets">Select none</a>'
         if select_all
-        else f'<a href="{here}?select=all">Select all</a>'
+        else '<a href="/assets?select=all">Select all</a>'
     )
-    return (
+    content = (
         '<form method=get action="/assets/delete">'
-        f'<input type=hidden name=back value="{e(back)}">'
-        + table(
-            ["", "Asset", "Type", "Quantum readiness", "Open findings", "Last scanned", ""], rows
-        )
+        + exposure_table(assets, rated, select=True, checked=select_all)
         + f'<div class="actions bulk">{toggle} <button class="quiet danger">Delete selected'
         "</button></div></form>"
     )
-
-
-def assets_page(assets: list[dict[str, Any]], db: str, select_all: bool = False) -> str:
-    content = (
-        assets_table(assets, select_all=select_all)
-        if assets
-        else '<div class=empty><p>No assets yet.</p><p><a class=button href="/scan">Start a scan'
-        "</a></p></div>"
-    )
-    return layout("Assets", f"<h1>Assets</h1>{content}", active="assets", db=db)
+    head = top("Assets", _plural(len(assets), "asset"), '<a class=button href="/scan">New scan</a>')
+    return layout("Assets", head + content, active="assets", db=db)
 
 
 def _observation_rows(
@@ -725,8 +878,13 @@ def findings_page(
         listing = '<p class="notice">No findings match.</p>'
     count = f"{len(findings)} finding{'s' if len(findings) != 1 else ''}"
     body = (
-        f'<h1>Findings</h1>{form}<p class="muted meta"><span>{count}</span>'
-        f'<a href="/findings.csv?{e(query)}">Download CSV</a></p>{listing}'
+        top(
+            "Findings",
+            count,
+            f'<a class="button quiet" href="/findings.csv?{e(query)}">Download CSV</a>',
+        )
+        + form
+        + listing
     )
     return layout("Findings", body, active="findings", db=db)
 
@@ -930,11 +1088,14 @@ def finding_page(f: dict[str, Any], csrf: str, db: str, prompt: str = "") -> str
     body = (
         f'<p class="muted crumb"><a href="/findings">Findings</a> / #{fid}</p>'
         f"<h1>{e(f['name'])}</h1>"
-        f'<div class="scroll facts-wrap"><table class="facts"><tbody>{rows}</tbody></table></div>'
+        "<div class=split><div class=main-col>"
         f"{parts_table}"
         f"<h2>What to do</h2><ul>{tips}</ul>{assist}"
-        f"<h2>Track</h2>{form}"
-        "<h2>History</h2>" + table(["When", "Event", "Change", "Comment"], history)
+        "<h2>History</h2>"
+        + table(["When", "Event", "Change", "Comment"], history)
+        + "</div><aside class=aside-col>"
+        f'<div class="scroll facts-wrap"><table class="facts"><tbody>{rows}</tbody></table></div>'
+        f"<h2>Track</h2>{form}</aside></div>"
     )
     return layout(f"Finding #{fid}", body, active="findings", db=db)
 
@@ -1027,7 +1188,7 @@ def scan_page(
             + '<p class="muted small">Every scan that has run is listed in '
             '<a href="/history">History</a>.</p>'
         )
-    body = f"<h1>Scan</h1>{notice}<div class=cards>{network}{code}</div>{recent}"
+    body = f"{top('Scan')}{notice}<div class=cards>{network}{code}</div>{recent}"
     return layout("Scan", body, active="scan", db=db)
 
 
@@ -1081,7 +1242,7 @@ def history_page(runs: list[dict[str, Any]], db: str) -> str:
                 f'<a class="nw danger-link" href="/history/{rid}/delete">Delete</a>',
             ]
         )
-    body = "<h1>History</h1><p class=muted>Every scan that has run, newest first.</p>" + table(
+    body = top("History", "Every scan that has run, newest first") + table(
         [
             "",
             "Started",
@@ -1740,7 +1901,8 @@ def confirm_remove(folder: str, csrf: str, db: str) -> str:
 def _last_page(title: str, text: str) -> str:
     """The page shown as Demaratus stops. It links nothing but the style sheet."""
     return (
-        f"<!doctype html><html lang=en><head><meta charset=utf-8><title>{e(title)}</title>"
+        f"<!doctype html><html lang=en {_THEME_ATTR}><head><meta charset=utf-8>"
+        f"<title>{e(title)}</title>"
         '<meta name=viewport content="width=device-width, initial-scale=1">'
         '<link rel=stylesheet href="/static/app.css"></head><body class=solo>'
         f"<main><h1>{e(title)}</h1>{text}</main></body></html>"

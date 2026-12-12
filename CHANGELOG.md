@@ -12,9 +12,22 @@ All notable changes are recorded here. The format follows
   `demaratus check-updates` does the same on the command line. Demaratus
   never checks by itself. When a newer version is released, the page shows
   what is new and how to update this copy.
+- A theme choice: **Light**, **Dark** or **System** (follow the computer), at
+  the foot of the sidebar. The choice is kept from one start to the next.
 
 ### Changed
 
+- A new look for the web interface: flatter, more compact panels, a teal
+  accent, and the same layout in light and dark.
+- The dashboard answers two questions. How exposed am I: how many assets use
+  weak or broken cryptography, how many use cryptography a quantum computer
+  can break, and how many findings need work, each with a bar that splits the
+  count by rating. What do I fix next: the five most urgent findings, in
+  order. Below them, the ten most exposed assets.
+- The Assets page shows each asset's worst rating against today's attacks and
+  against quantum attacks. Deleting assets is done there, no longer on the
+  dashboard.
+- A finding's facts and its Track form sit in a column beside the details.
 - The release notes on GitHub are this changelog's section for the version.
 
 ## [0.4.0] - 2026-12-11

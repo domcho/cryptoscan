@@ -60,6 +60,10 @@ from demaratus.web.picker import PickerUnavailable, pick_folder
 
 HOST = "127.0.0.1"
 COOKIE = "demaratus_session"
+# The theme chosen on the page (``static/job.js`` sets it). For every path, so the
+# page shown to a tab that is not signed in has it too. Not private: any program on
+# this computer could read or set it, so only a known theme name is ever used.
+THEME_COOKIE = "demaratus_theme"
 MAX_BODY = 64 * 1024
 MAX_LINES = 64  # targets or paths per scan form
 MAX_FOLDERS = 2000  # listed in the folder chooser
@@ -82,6 +86,8 @@ _HEADERS = {
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 _ACTIVE = [Status.OPEN, Status.IN_PROGRESS]
+# Findings that stand for real exposure: a false positive does not, an accepted risk does.
+_EXPOSED = [*_ACTIVE, Status.ACCEPTED_RISK]
 
 
 class HttpError(Exception):
@@ -311,6 +317,7 @@ class Handler(BaseHTTPRequestHandler):
         if self._base:
             base = self._base
             page = _LINK.sub(lambda match: f'{match[1]}="{base}/', page)
+        page = pages.themed(page, self._cookie(THEME_COOKIE))
         self._send(status, page.encode(), "text/html; charset=utf-8")
 
     def _send(
@@ -345,15 +352,24 @@ class Handler(BaseHTTPRequestHandler):
         """Answer a tab that Demaratus did not open: an old tab, a typed address."""
         self._page(HTTPStatus.FORBIDDEN, pages.signed_out_page())
 
-    def _signed_in(self) -> bool:
+    def _cookies(self, wanted: str) -> list[str]:
         # Read by hand: the standard parser gives up on the whole header when
         # one cookie of another program on this computer is not to its liking,
         # and the browser sends those along.
-        signed_in = False
+        values = []
         for part in self.headers.get("Cookie", "").split(";"):
             name, _, value = part.partition("=")
-            if name.strip() == COOKIE:
-                signed_in |= hmac.compare_digest(value.strip().encode(), self.app.session.encode())
+            if name.strip() == wanted:
+                values.append(value.strip())
+        return values
+
+    def _cookie(self, wanted: str) -> str:
+        return next(iter(self._cookies(wanted)), "")
+
+    def _signed_in(self) -> bool:
+        signed_in = False
+        for value in self._cookies(COOKIE):
+            signed_in |= hmac.compare_digest(value.encode(), self.app.session.encode())
         return signed_in
 
     def _body(self, *, may_be_empty: bool = False) -> dict[str, list[str]]:
@@ -497,11 +513,14 @@ class Handler(BaseHTTPRequestHandler):
         match = re.fullmatch(r"/(assets|findings|jobs|history)/(\d{1,12})(/delete)?", path)
         with app.store() as store:
             if path == "/":
-                top = store.findings(statuses=_ACTIVE)[:10]
-                everything = query.get("select") == ["all"]
-                return pages.dashboard(store.summary(), store.assets(), top, db, everything)
+                assets = store.assets()
+                rated = pages.exposure(assets, store.findings(statuses=_EXPOSED))
+                top = store.findings(statuses=_ACTIVE)[: pages.DASHBOARD_FINDINGS]
+                return pages.dashboard(store.summary(), assets, top, rated, db)
             if path == "/assets":
-                return pages.assets_page(store.assets(), db, query.get("select") == ["all"])
+                assets = store.assets()
+                rated = pages.exposure(assets, store.findings(statuses=_EXPOSED))
+                return pages.assets_page(assets, rated, db, query.get("select") == ["all"])
             if path == "/assets/delete":
                 wanted = _ids(query.get("id", []))
                 chosen = [asset for asset in store.assets() if asset["id"] in wanted]

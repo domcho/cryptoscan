@@ -266,7 +266,9 @@ def test_network_scan_and_finding_workflow(
     assert web.get("/assets")[0] == 200
 
     _, _, listing = web.get("/findings?severity=high")
-    assert "<span>1 finding</span>" in listing  # one for the endpoint, whatever it accepts
+    assert (
+        "<span class=muted>1 finding</span>" in listing
+    )  # one for the endpoint, whatever it accepts
     finding_id = re.search(r'href="/findings/(\d+)"', listing)
     assert finding_id is not None
     path = f"/findings/{finding_id[1]}"
@@ -749,7 +751,7 @@ def test_delete_all_data_leaves_other_files_alone(tmp_path: Path) -> None:
     assert not db.exists() and other.read_text(encoding="utf-8") == "mine"
 
 
-def test_assets_are_deleted_from_the_dashboard_with_all_their_data(
+def test_assets_are_deleted_with_all_their_data(
     web: Client, ssh_server: Callable[..., TcpServer]
 ) -> None:
     import sqlite3
@@ -761,9 +763,11 @@ def test_assets_are_deleted_from_the_dashboard_with_all_their_data(
     web.post("/findings/1", {"status": "in_progress", "owner": "Ana", "comment": "started"})
 
     _, _, dashboard = web.get("/")
-    assert dashboard.count('name=id value="') == 3 and "Delete selected" in dashboard
-    assert 'href="/assets/delete?id=1&amp;back=home"' in dashboard and "checked" not in dashboard
-    assert web.get("/?select=all")[2].count(" checked>") == 3
+    assert 'name=id value="' not in dashboard  # deleting is on the Assets page
+    _, _, listing = web.get("/assets")
+    assert listing.count('name=id value="') == 3 and "Delete selected" in listing
+    assert 'href="/assets/delete?id=1"' in listing and "checked" not in listing
+    assert web.get("/assets?select=all")[2].count(" checked>") == 3
     assert web.get("/assets/delete?back=home")[0] == 400  # nothing selected
 
     status, _, confirm = web.get("/assets/delete?id=1&id=2&id=x&back=home")
@@ -1244,3 +1248,78 @@ def test_release_notes_as_html() -> None:
     )
     assert "<p>A paragraph over two lines.</p>" in html
     assert XSS not in html and "https://x.example" not in html
+
+
+def test_the_theme_choice_draws_every_page_in_that_theme(web: Client) -> None:
+    def theme_of(cookie: str, path: str = "/", raw: bool = False) -> str:
+        page = web.get(path, headers={"Cookie": cookie}, raw=raw)[2]
+        found = re.search(r"<html lang=en data-theme=(\w+)>", page)
+        assert found, page[:200]
+        return found[1]
+
+    assert theme_of(web.cookie) == "system"
+    assert theme_of(f"{web.cookie}; demaratus_theme=dark") == "dark"
+    assert theme_of(f"demaratus_theme=light; {web.cookie}") == "light"
+    assert theme_of(f"{web.cookie}; demaratus_theme=<script>") == "system"
+    # A tab that is not signed in gets it too.
+    assert theme_of("demaratus_theme=dark", "/", raw=True) == "dark"
+
+    page = web.get("/", headers={"Cookie": f"{web.cookie}; demaratus_theme=dark"})[2]
+    assert "value=dark aria-pressed=true" in page and "value=light aria-pressed=false" in page
+    assert '<div class=theme id=theme role=group aria-label="Theme" hidden>' in page
+
+
+def test_exposure_takes_the_worst_rating_of_each_asset() -> None:
+    assets = [
+        {"id": 1, "reachable": 1},
+        {"id": 2, "reachable": 1},
+        {"id": 3, "reachable": 0},
+        {"id": 4, "reachable": 0},
+    ]
+    endpoint = {
+        "asset_id": 1,
+        "classical": "weak",
+        "pq": "vulnerable",
+        "details": {
+            "items": [
+                {"classical": "broken", "pq": "safe"},
+                {"classical": "ok", "pq": "reduced"},
+            ]
+        },
+    }
+    code = {"asset_id": 4, "classical": "unknown", "pq": "hybrid", "details": {}}
+    rated = pages.exposure(assets, [endpoint, code])
+    # The endpoint is rated by the options it accepts, not by the finding's summary.
+    assert rated == {
+        1: ("broken", "reduced"),
+        2: ("ok", "safe"),
+        3: ("missed", "missed"),
+        4: ("unknown", "safe"),  # its last scan failed, but its findings still stand
+    }
+
+
+def test_the_dashboard_bars_keep_a_small_count_readable() -> None:
+    bar = pages._bar(
+        [("bad", "Broken", 1, ""), ("good", "OK", 999, ""), ("warn", "Weak", 0, "")], "x"
+    )
+    widths = [float(w) for w in re.findall(r'width="([\d.]+)%"', bar)]
+    assert len(widths) == 2 and widths[0] >= 7 and abs(sum(widths) - 100) < 0.5
+    assert "Weak" not in bar  # nothing to show, so no part and no key
+    assert 'aria-label="x: 1 broken, 999 ok"' in bar
+
+
+def test_the_dashboard_shows_exposure_and_what_to_fix_next(
+    web: Client, ssh_server: Callable[..., TcpServer]
+) -> None:
+    targets = [f"ssh://127.0.0.1:{ssh_server(kex=['curve25519-sha256']).port}" for _ in range(2)]
+    form: dict[str, str | list[str]] = {"targets": "\n".join(targets), "authorised": "yes"}
+    _, headers, _ = web.post("/scan/network", form)
+    web.wait_for_job(headers["location"])
+
+    _, _, dashboard = web.get("/")
+    assert "Today&#x27;s attacks" in dashboard and "Quantum attacks" in dashboard
+    assert dashboard.index("Today&#x27;s attacks") < dashboard.index("Quantum attacks")
+    assert "of 2 assets use cryptography a quantum computer can break" in dashboard
+    assert "<h2>Fix next</h2>" in dashboard and "<ol class=queue>" in dashboard
+    assert "Weak cryptography on" not in dashboard  # no headline sentence
+    assert 'style="' not in dashboard  # the Content-Security-Policy forbids inline styles

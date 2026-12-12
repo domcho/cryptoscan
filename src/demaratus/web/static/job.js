@@ -112,3 +112,24 @@
   }
   tick();
 })();
+
+// The theme switch: Light, Dark or System (follow the computer). The choice is a
+// cookie for the whole of this address, so it lasts from one start to the next;
+// the server reads it and draws each page in that theme from the start.
+(function () {
+  "use strict";
+  var box = document.getElementById("theme");
+  if (!box) { return; }
+  var buttons = box.querySelectorAll("button");
+  Array.prototype.forEach.call(buttons, function (button) {
+    button.addEventListener("click", function () {
+      var theme = button.value;
+      document.cookie = "demaratus_theme=" + theme + "; Path=/; Max-Age=31536000; SameSite=Strict";
+      document.documentElement.setAttribute("data-theme", theme);
+      Array.prototype.forEach.call(buttons, function (other) {
+        other.setAttribute("aria-pressed", String(other === button));
+      });
+    });
+  });
+  box.hidden = false;
+})();

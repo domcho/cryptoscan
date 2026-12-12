@@ -35,7 +35,7 @@ real exposure: a server that offers its strongest option to modern clients may
 still accept a weak one from everyone else. Demaratus lists everything a
 server accepts, not only what it prefers.
 
-![The Demaratus dashboard: findings by severity and the most urgent ones](docs/screenshot.png)
+![The Demaratus dashboard: how many assets are exposed to today's and to quantum attacks, and the findings to fix next](docs/screenshot.png)
 
 > **Status: alpha.** Everything described here works and is tested, the
 > network probes against servers with known configurations.
